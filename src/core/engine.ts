@@ -9,6 +9,7 @@ import type {
   ViewId,
 } from '../types';
 import { clamp, todayStamp } from '../util';
+import { estimateCycleShift, type OnsetGrid } from './align';
 import { computePeaks, type Peaks } from './analysis';
 import { Deck } from './deck';
 import { createTrackChain, MasterChain, SharedFX, type TrackChainNodes } from './fx';
@@ -111,6 +112,7 @@ export class Engine {
   private rigGain: GainNode | null = null;
   private rigModuleLoaded = false;
   private rigLastFrameAt = 0;
+  private pendingAlignOnsets: OnsetGrid | null = null;
 
   stream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
@@ -379,6 +381,15 @@ export class Engine {
     return Math.round(Math.min(this.rigLatency, 0.5) * rate);
   }
 
+  /** Onset fingerprint used to align the next recording (Strudel capture). */
+  setAlignOnsets(grid: OnsetGrid | null) {
+    this.pendingAlignOnsets = grid;
+  }
+
+  clearAlignOnsets() {
+    this.pendingAlignOnsets = null;
+  }
+
   private analyseInput() {
     if (!this.initialized || !this.inputAnalyser) return;
     if (!this.inputReady) {
@@ -645,7 +656,7 @@ export class Engine {
     this.emit();
   }
 
-  async armRecord(index: number): Promise<{ track: number; start: number; message: string }> {
+  async armRecord(index: number, onLayer?: (layer: LoopLayer) => void): Promise<{ track: number; start: number; message: string }> {
     await this.ensureAudio();
     await this.ensureInput();
     const track = this.tracks[clamp(index, 0, TRACK_COUNT - 1)];
@@ -710,6 +721,7 @@ export class Engine {
         this.startLayerSource(track, layer, this.ctx.currentTime + 0.02, this.loopPhaseFraction());
         this.pushEvent('record', `${track.name}: loop adicionado (${track.layers.length} camada${track.layers.length > 1 ? 's' : ''})`);
         this.emit();
+        onLayer?.(layer);
       })
       .catch(() => {
         track.armed = false;
@@ -730,6 +742,7 @@ export class Engine {
     if (!track || (!track.armed && !track.recording)) return;
     this.inputRecorder.cancel();
     this.recordToken = -1;
+    this.pendingAlignOnsets = null;
     track.armed = false;
     track.recording = false;
     this.pushEvent('record', `${track.name}: gravação cancelada`);
@@ -740,11 +753,18 @@ export class Engine {
     const frames = audio.frames;
     const buffer = this.ctx.createBuffer(Math.max(2, audio.channels.length), frames, audio.sampleRate);
     const fade = Math.min(Math.floor(frames * 0.004), 512);
-    // RigForge audio reaches the recorder later than the transport that
-    // schedules it. Rotating the captured loop left by the measured link
-    // latency lines the rig up with the loop grid while keeping the exact
-    // loop length (the wrapped head belongs to the loop's tail).
-    const shift = this.rigLatencyFrames(audio.sampleRate);
+    // Two sources can arrive late relative to the transport that schedules
+    // them: RigForge over the local link, and a captured Strudel pattern whose
+    // cycle started mid-recording. Both corrections are rotations, so they
+    // are summed and applied once, keeping the exact loop length.
+    let shift = this.rigLatencyFrames(audio.sampleRate);
+    if (this.pendingAlignOnsets) {
+      const cycles = estimateCycleShift(audio.channels, frames, audio.sampleRate, this.pendingAlignOnsets, this.bpm);
+      const cycleFrames = (60 / this.bpm) * 4 * audio.sampleRate;
+      shift += Math.round(cycles * cycleFrames);
+      this.pendingAlignOnsets = null;
+    }
+    shift = ((shift % frames) + frames) % frames;
     const circular = shift > 0 && shift < frames;
     for (let c = 0; c < buffer.numberOfChannels; c++) {
       const src = audio.channels[Math.min(c, audio.channels.length - 1)];

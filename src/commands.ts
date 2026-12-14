@@ -1,4 +1,5 @@
 import type { App } from './app';
+import { generateLyrics, LYRIC_GENRES, LYRIC_LANGUAGES, type LyricGenre, type LyricLanguage } from './core/lyrics';
 import { generatePattern, PATTERN_KEYS, PATTERN_STYLES, type PatternStyle } from './core/patterns';
 import type { DeckId, QuantizeMode, ViewId } from './types';
 import { downloadBlob, todayStamp } from './util';
@@ -205,6 +206,22 @@ export function createCommands(app: App): CommandRegistry {
       const generated = (await (app.commands['strudel.generate'] as CommandHandler)(payload)) as ReturnType<typeof generatePattern>;
       await app.evaluateStrudel(generated.code);
       return generated;
+    },
+    'lyrics.generate': (payload) => {
+      const genre = String(payload?.genre || 'rap') as LyricGenre;
+      if (!LYRIC_GENRES.some((item) => item.id === genre)) {
+        throw new Error(`Gênero inválido. Use: ${LYRIC_GENRES.map((item) => item.id).join(', ')}.`);
+      }
+      const language = String(payload?.language || 'pt') as LyricLanguage;
+      if (!LYRIC_LANGUAGES.some((item) => item.id === language)) {
+        throw new Error(`Idioma inválido. Use: ${LYRIC_LANGUAGES.map((item) => item.id).join(', ')}.`);
+      }
+      return generateLyrics({
+        genre,
+        language,
+        theme: payload?.theme != null ? String(payload.theme) : undefined,
+        seed: payload?.seed != null ? Number(payload.seed) : undefined,
+      });
     },
 
     // ---------------------------------------------------------------- session

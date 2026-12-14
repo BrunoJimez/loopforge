@@ -1,6 +1,7 @@
 import { BridgeClient } from './bridge';
 import { createCommands, type CommandRegistry } from './commands';
-import { Engine } from './core/engine';
+import { patternOnsets } from './core/align';
+import { Engine, type LoopLayer } from './core/engine';
 import { RigLinkClient } from './core/rig-link';
 import { StrudelEngine } from './core/strudel';
 import { encodeWav } from './core/wav';
@@ -466,6 +467,58 @@ export class App {
   stopStrudel() {
     this.strudel.stop();
     this.syncStrudel();
+  }
+
+  /**
+   * Captures the current Strudel pattern into the first empty Perform track
+   * (or the given one). Strudel's output is tapped into the loop input bus,
+   * recorded for one loop and then phase-aligned with the pattern onsets.
+   */
+  async sendStrudelToPerform(code: string, trackIndex?: number) {
+    const engine = this.engine;
+    if (!code.trim()) throw new Error('Escreva ou gere um padrão primeiro.');
+    if (engine.tracks.some((track) => track.armed || track.recording)) {
+      throw new Error('Já existe uma gravação em andamento.');
+    }
+    const empty = engine.tracks.findIndex((track) => !track.hasAudio);
+    const index = trackIndex ?? (empty >= 0 ? empty : engine.selectedTrack);
+    const previousMonitor = engine.monitor;
+    if (previousMonitor) engine.setMonitor(false);
+    let layer: LoopLayer | null = null;
+    let failure: unknown = null;
+    try {
+      await this.strudel.connectOutput(engine.inputGain);
+      // The pattern is now a real input source: recording works without mic.
+      engine.inputReady = true;
+      await this.evaluateStrudel(code);
+      engine.setAlignOnsets(patternOnsets(this.strudel.getPattern()));
+      this.setView('perform');
+      engine.selectTrack(index);
+      layer = await new Promise<LoopLayer | null>((resolve) => {
+        const timeout = window.setTimeout(() => resolve(null), (engine.loopDuration + 8) * 1000);
+        engine
+          .armRecord(index, (created) => {
+            window.clearTimeout(timeout);
+            resolve(created);
+          })
+          .catch(() => {
+            window.clearTimeout(timeout);
+            resolve(null);
+          });
+      });
+    } catch (error) {
+      failure = error;
+    } finally {
+      this.stopStrudel();
+      this.strudel.disconnectOutput();
+      engine.clearAlignOnsets();
+      if (!layer) engine.cancelRecord(index);
+      if (previousMonitor) engine.setMonitor(true);
+    }
+    if (failure) throw failure;
+    if (layer) this.toast('Padrão no Perform', `Faixa ${index + 1} recebeu o padrão gerado.`, 'success');
+    else this.toast('Nada foi capturado', 'A gravação não produziu uma camada. Tente novamente.', 'error');
+    return layer;
   }
 
   syncStrudel() {

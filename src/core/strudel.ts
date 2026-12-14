@@ -5,11 +5,13 @@ export type StrudelStatus = 'offline' | 'loading' | 'ready' | 'playing' | 'error
 export class StrudelEngine {
   private mod: any = null;
   private initPromise: Promise<void> | null = null;
+  private outputTap: { source: AudioNode; destination: AudioNode } | null = null;
 
   constructor(private getAudioContext?: () => AudioContext | null) {}
 
   ready = false;
   playing = false;
+  lastPattern: any = null;
   detail = 'Não inicializado.';
   onUpdate: (() => void) | null = null;
 
@@ -65,10 +67,39 @@ export class StrudelEngine {
   async evaluate(code: string) {
     if (!this.ready) await this.init();
     if (!this.mod) throw new Error('Strudel não carregado.');
-    await this.mod.evaluate(code, true);
+    this.lastPattern = await this.mod.evaluate(code, true);
     this.playing = true;
     this.setDetail('Padrão tocando.');
     this.onUpdate?.();
+  }
+
+  getPattern() {
+    return this.lastPattern;
+  }
+
+  /**
+   * Taps Strudel's final output into another node (the loop input bus).
+   * The audio keeps going to the speakers; this is a parallel connection.
+   */
+  async connectOutput(destination: AudioNode) {
+    if (!this.ready) await this.init();
+    const controller = this.mod?.getSuperdoughAudioController?.();
+    const source: AudioNode | null = controller?.output?.destinationGain ?? null;
+    if (!source) throw new Error('A saída do Strudel não está disponível.');
+    if (this.outputTap?.source === source && this.outputTap.destination === destination) return;
+    this.disconnectOutput();
+    source.connect(destination);
+    this.outputTap = { source, destination };
+  }
+
+  disconnectOutput() {
+    if (!this.outputTap) return;
+    try {
+      this.outputTap.source.disconnect(this.outputTap.destination);
+    } catch {
+      /* already disconnected */
+    }
+    this.outputTap = null;
   }
 
   stop() {
