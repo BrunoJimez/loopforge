@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#08090b" />
+    <meta name="description" content="LoopForge — loop station profissional, DJ workstation e estúdio de música algorítmica com ponte para agentes de IA." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <title>LoopForge — Live Workstation</title>
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar" class="topbar"></header>
+      <div class="shell">
+        <nav id="rail" class="rail" aria-label="Navegação principal"></nav>
+        <main id="view-root" class="view-root"></main>
+      </div>
+      <footer id="statusbar" class="statusbar"></footer>
+      <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+      <div id="modal-root"></div>
+      <div id="boot-curtain" class="boot-curtain">
+        <div class="boot-mark">LF</div>
+        <div class="boot-text">Iniciando motor de áudio…</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

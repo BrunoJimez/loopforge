@@ -1,0 +1,98 @@
+{
+  "name": "loopforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loopstation de 8 faixas, DJ workstation e estúdio de música algorítmica com ponte MCP para agentes de IA.",
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "author": "LoopForge",
+  "main": "electron/main.mjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "start": "node server/index.mjs",
+    "serve": "npm run build && npm start",
+    "mcp": "node server/mcp-stdio.mjs",
+    "desktop": "electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "installer": "npm run build && electron-builder --win nsis"
+  },
+  "keywords": [
+    "loopstation",
+    "dj",
+    "web-audio",
+    "strudel",
+    "tidalcycles",
+    "mcp",
+    "opencode"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@strudel/web": "^1.4.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "build": {
+    "appId": "com.loopforge.app",
+    "productName": "LoopForge",
+    "copyright": "Copyright © 2026 LoopForge",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "server/**/*",
+      "electron/**/*",
+      "build/icon.ico",
+      "opencode.json",
+      "AGENTS.md",
+      "README.md",
+      "LICENSE",
+      "package.json"
+    ],
+    "asar": false,
+    "compression": "normal",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "LoopForge",
+      "artifactName": "LoopForge-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "language": "1046",
+      "installerLanguages": [
+        "pt_BR"
+      ],
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "LoopForge",
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}
