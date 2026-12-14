@@ -98,6 +98,20 @@ export class Engine {
   inputLevel = 0;
   private clippedAt = 0;
 
+  // RigForge companion link (PCM over the local bridge into the input bus).
+  rigConnected = false;
+  rigPeer = false;
+  rigReceiving = false;
+  rigLatency = 0;
+  rigUnderruns = 0;
+  rigGainValue = 1;
+  rigFramesIn = 0;
+  rigPeakHold = 0;
+  private rigNode: AudioWorkletNode | null = null;
+  private rigGain: GainNode | null = null;
+  private rigModuleLoaded = false;
+  private rigLastFrameAt = 0;
+
   stream: MediaStream | null = null;
   private inputSource: MediaStreamAudioSourceNode | null = null;
   private inputHighpass: BiquadFilterNode | null = null;
@@ -294,6 +308,75 @@ export class Engine {
     this.monitor = on;
     this.monitorGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
     this.emit();
+  }
+
+  // ------------------------------------------------------------- rig link
+
+  /** Lazily builds the RigForge input chain: worklet -> gain -> input bus. */
+  async ensureRigInput() {
+    await this.waitReady();
+    if (!this.rigNode && !this.rigModuleLoaded) {
+      const url = new URL('worklets/rig-link.js', document.baseURI).href;
+      await this.ctx.audioWorklet.addModule(url);
+      this.rigModuleLoaded = true;
+    }
+    if (this.rigNode) return;
+    this.rigGain = this.ctx.createGain();
+    this.rigGain.gain.value = this.rigGainValue;
+    this.rigNode = new AudioWorkletNode(this.ctx, 'rig-link', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+    });
+    this.rigNode.port.onmessage = (event) => {
+      const data = event.data || {};
+      if (data.type !== 'latency') return;
+      const seconds = clamp(Number(data.seconds) || 0, 0, 0.6);
+      this.rigLatency = this.rigLatency > 0 ? this.rigLatency * 0.8 + seconds * 0.2 : seconds;
+      this.rigUnderruns = Number(data.underruns) || 0;
+      this.rigFramesIn = Number(data.received) || 0;
+      const peak = Number(data.peak) || 0;
+      this.rigPeakHold = Math.max(peak, this.rigPeakHold * 0.75);
+    };
+    this.rigNode.connect(this.rigGain).connect(this.inputGain);
+    // The link counts as an input even without a microphone, so recording
+    // and the input meter work with only the RigForge connected.
+    this.inputReady = true;
+    if (!this.stream) this.inputDeviceLabel = 'RigForge (link)';
+    this.emit();
+  }
+
+  pushRigAudio(buffer: ArrayBuffer, frames: number, sampleRate: number) {
+    if (!this.rigNode) return;
+    this.rigLastFrameAt = Date.now();
+    this.rigNode.port.postMessage({ type: 'pcm', buffer, frames, sampleRate }, [buffer]);
+  }
+
+  setRigGain(value: number) {
+    this.rigGainValue = clamp(value, 0, 2);
+    this.rigGain?.gain.setTargetAtTime(this.rigGainValue, this.ctx.currentTime, 0.03);
+    this.emit();
+  }
+
+  setRigStatus(patch: Partial<{ connected: boolean; peer: boolean; receiving: boolean }>) {
+    if ('connected' in patch) this.rigConnected = Boolean(patch.connected);
+    if ('peer' in patch) this.rigPeer = Boolean(patch.peer);
+    if ('receiving' in patch) this.rigReceiving = Boolean(patch.receiving);
+    if (!this.rigConnected) {
+      this.rigPeer = false;
+      this.rigReceiving = false;
+      this.rigLatency = 0;
+      this.rigPeakHold = 0;
+    }
+    this.emit();
+  }
+
+  /** Frames to shift a recording back by the link latency (circular). */
+  private rigLatencyFrames(rate: number) {
+    if (!this.rigPeer || this.rigLatency <= 0.004) return 0;
+    if (this.rigPeakHold < 0.01) return 0;
+    if (Date.now() - this.rigLastFrameAt > 1500) return 0;
+    return Math.round(Math.min(this.rigLatency, 0.5) * rate);
   }
 
   private analyseInput() {
@@ -657,10 +740,20 @@ export class Engine {
     const frames = audio.frames;
     const buffer = this.ctx.createBuffer(Math.max(2, audio.channels.length), frames, audio.sampleRate);
     const fade = Math.min(Math.floor(frames * 0.004), 512);
+    // RigForge audio reaches the recorder later than the transport that
+    // schedules it. Rotating the captured loop left by the measured link
+    // latency lines the rig up with the loop grid while keeping the exact
+    // loop length (the wrapped head belongs to the loop's tail).
+    const shift = this.rigLatencyFrames(audio.sampleRate);
+    const circular = shift > 0 && shift < frames;
     for (let c = 0; c < buffer.numberOfChannels; c++) {
       const src = audio.channels[Math.min(c, audio.channels.length - 1)];
       const dst = buffer.getChannelData(c);
-      dst.set(src);
+      if (circular) {
+        for (let i = 0; i < frames; i++) dst[i] = src[(i + shift) % frames];
+      } else {
+        dst.set(src);
+      }
       for (let i = 0; i < fade; i++) {
         dst[i] *= i / fade;
         dst[frames - 1 - i] *= i / fade;
@@ -1060,6 +1153,15 @@ export class Engine {
       tuner: this.profiler.tuner,
       learned: this.profiler.learned,
       midiDevices: this.midiDevices,
+      rig: {
+        connected: this.rigConnected,
+        peer: this.rigPeer,
+        receiving: this.rigReceiving,
+        latencyMs: Math.round(this.rigLatency * 1000),
+        underruns: this.rigUnderruns,
+        framesIn: this.rigFramesIn,
+        gain: this.rigGainValue,
+      },
     };
   }
 

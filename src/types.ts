@@ -76,6 +76,15 @@ export interface InputSnapshot {
   tuner: TunerReading | null;
   learned: LearnedInstrument[];
   midiDevices: { id: string; name: string; manufacturer: string }[];
+  rig: {
+    connected: boolean;
+    peer: boolean;
+    receiving: boolean;
+    latencyMs: number;
+    underruns: number;
+    framesIn: number;
+    gain: number;
+  };
 }
 
 export interface PerformanceSnapshot {

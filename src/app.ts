@@ -1,6 +1,7 @@
 import { BridgeClient } from './bridge';
 import { createCommands, type CommandRegistry } from './commands';
 import { Engine } from './core/engine';
+import { RigLinkClient } from './core/rig-link';
 import { StrudelEngine } from './core/strudel';
 import { encodeWav } from './core/wav';
 import type { StateSnapshot, ViewId } from './types';
@@ -30,6 +31,7 @@ export class App {
   engine = new Engine();
   strudel = new StrudelEngine(() => this.engine.ctx ?? null);
   bridge: BridgeClient;
+  rigLink: RigLinkClient;
   commands: CommandRegistry;
   header: Header;
   currentView: ViewId = 'perform';
@@ -53,6 +55,7 @@ export class App {
       () => this.engine.snapshot(this.currentView),
       (name, payload) => this.executeCommand(name, payload),
     );
+    this.rigLink = new RigLinkClient(this.engine);
 
     this.buildRail();
     this.buildStatusbar();
@@ -115,6 +118,7 @@ export class App {
     const reveal = () => {
       this.setView(view);
       this.bridge.connect();
+      this.rigLink.start();
       const curtain = $('#boot-curtain');
       curtain?.classList.add('hide');
       setTimeout(() => curtain?.remove(), 700);

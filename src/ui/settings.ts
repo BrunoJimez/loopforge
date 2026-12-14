@@ -111,6 +111,20 @@ function audioSection(app: App) {
       </div>
       <div class="setting-row">
         <div class="info">
+          <b>RigForge · link ao vivo</b>
+          <span>${
+            snap.rig.peer
+              ? `Instrumento conectado · ${snap.rig.latencyMs} ms de latência · ${snap.rig.receiving ? 'recebendo áudio' : 'pausado'}`
+              : snap.rig.connected
+                ? 'Buscando o RigForge… abra o RigForge neste computador.'
+                : 'Abra o RigForge para enviar o áudio dos seus instrumentos para a entrada do LoopForge.'
+          }</span>
+        </div>
+        <button class="toggle-pill ${app.rigLink.receive ? 'on' : ''}" id="set-rig-receive"><span class="dot"></span>RECEBER</button>
+        <input id="set-rig-gain" type="range" min="0" max="2" step="0.01" value="${snap.rig.gain}" style="width:130px" title="Ganho do RigForge" />
+      </div>
+      <div class="setting-row">
+        <div class="info">
           <b>Controladores MIDI</b>
           <span>${snap.midiDevices.length ? escapeHtml(snap.midiDevices.map((d) => d.name).join(', ')) : 'Nenhum controlador detectado.'}</span>
         </div>
@@ -272,6 +286,14 @@ export function openSettings(app: App, section?: string) {
     const next = !app.engine.monitor;
     app.engine.setMonitor(next);
     (event.currentTarget as HTMLElement).classList.toggle('on', next);
+  });
+  on(modal.querySelector('#set-rig-receive'), 'click', (event) => {
+    const next = !app.rigLink.receive;
+    app.rigLink.setReceive(next);
+    (event.currentTarget as HTMLElement).classList.toggle('on', next);
+  });
+  on(modal.querySelector('#set-rig-gain'), 'input', (event) => {
+    app.engine.setRigGain(parseFloat((event.target as HTMLInputElement).value));
   });
   on(modal.querySelector('#set-midi'), 'click', async () => {
     const devices = await app.engine.initMidi();

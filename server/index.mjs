@@ -3,6 +3,7 @@
  * LoopForge local bridge.
  *
  *   WebSocket  ws://127.0.0.1:4700/ws   app <-> bridge
+ *   WebSocket  ws://127.0.0.1:4700/ws/rig   RigForge <-> bridge (PCM + commands)
  *   REST       http://127.0.0.1:4700/api/{health,state,command,ai}
  *   MCP        http://127.0.0.1:4700/mcp (Streamable HTTP, stateless)
  *   Static     dist/ when built
@@ -876,17 +877,22 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || `${HOST}:${PORT}`}`);
-  if (url.pathname !== '/ws') {
-    socket.destroy();
+  if (url.pathname === '/ws') {
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  if (url.pathname === '/ws/rig') {
+    rigWss.handleUpgrade(req, socket, head, (ws) => rigWss.emit('connection', ws, req));
+    return;
+  }
+  socket.destroy();
 });
 
 wss.on('connection', (ws) => {
   appSockets.add(ws);
   appSocket = ws;
   log(`App conectado (${appSockets.size} aba${appSockets.size > 1 ? 's' : ''}).`);
+  notifyRigStatus();
   ws.isAlive = true;
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -909,6 +915,7 @@ wss.on('connection', (ws) => {
         if (ws !== appSocket) break;
         lastState = message.state;
         lastStateAt = Date.now();
+        broadcastRigState();
         break;
       case 'result': {
         const pending = pendingCommands.get(message.id);
@@ -965,13 +972,141 @@ wss.on('connection', (ws) => {
         cancelAllAi();
       }
     }
+    notifyRigStatus();
   });
 
   ws.on('error', (error) => log('WS error:', error.message));
 });
 
+// ----------------------------------------------------- Rig link (/ws/rig)
+
+// RigForge (the companion instrument) streams PCM here. The LoopForge tab
+// opens a second socket on the same route to receive that audio into its
+// input chain, so the rig can be recorded like a microphone. Text messages
+// carry session state and commands between the two.
+const rigWss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+const rigClients = new Set(); // RigForge instrument sockets
+const rigAppClients = new Set(); // LoopForge app sockets receiving rig audio
+
+function rigAppConnected() {
+  for (const client of rigAppClients) {
+    if (client.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
+}
+
+function rigReady() {
+  return appConnected() && rigAppConnected();
+}
+
+function sendToRigs(message) {
+  const data = JSON.stringify(message);
+  for (const client of rigClients) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    try {
+      client.send(data);
+    } catch {
+      /* the close handler cleans up */
+    }
+  }
+}
+
+function broadcastRigState() {
+  if (rigClients.size) sendToRigs({ type: 'rig-state', state: lastState });
+}
+
+function notifyRigStatus() {
+  const app = rigReady();
+  sendToRigs({ type: 'rig-app', connected: app, state: lastState });
+  const peer = { type: 'rig-peer', connected: rigClients.size > 0, app };
+  for (const client of rigAppClients) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    try {
+      client.send(JSON.stringify(peer));
+    } catch {
+      /* noop */
+    }
+  }
+}
+
+rigWss.on('connection', (ws) => {
+  ws.role = null;
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  ws.on('message', (raw, isBinary) => {
+    if (isBinary) {
+      // PCM: relay from the instrument to every receiving LoopForge tab.
+      if (ws.role !== 'instrument') return;
+      for (const client of rigAppClients) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        try {
+          client.send(raw, { binary: true });
+        } catch {
+          /* dropped frame */
+        }
+      }
+      return;
+    }
+    let message;
+    try {
+      message = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    switch (message.type) {
+      case 'register': {
+        const role = message.role === 'app' ? 'app' : 'instrument';
+        if (ws.role === role) break;
+        if (ws.role === 'instrument') rigClients.delete(ws);
+        if (ws.role === 'app') rigAppClients.delete(ws);
+        ws.role = role;
+        if (role === 'app') {
+          rigAppClients.add(ws);
+          log(`RigForge: receptor de áudio conectado (${rigAppClients.size}).`);
+        } else {
+          rigClients.add(ws);
+          log(`RigForge: instrumento conectado (${rigClients.size}).`);
+        }
+        sendToSocket(ws, {
+          type: 'rig-ready',
+          version: VERSION,
+          appConnected: rigReady(),
+          state: lastState,
+        });
+        notifyRigStatus();
+        break;
+      }
+      case 'command': {
+        const { id, name, payload } = message;
+        if (!id || !name) break;
+        relayCommand(name, payload)
+          .then((data) => sendToSocket(ws, { type: 'rig-result', id, ok: true, data }))
+          .catch((error) => sendToSocket(ws, { type: 'rig-result', id, ok: false, error: error.message }));
+        break;
+      }
+      case 'ping':
+        sendToSocket(ws, { type: 'pong' });
+        break;
+    }
+  });
+
+  ws.on('close', () => {
+    const wasApp = ws.role === 'app';
+    rigClients.delete(ws);
+    rigAppClients.delete(ws);
+    if (wasApp) log(`RigForge: receptor de áudio desconectado (${rigAppClients.size}).`);
+    else if (ws.role === 'instrument') log(`RigForge: instrumento desconectado (${rigClients.size}).`);
+    notifyRigStatus();
+  });
+
+  ws.on('error', (error) => log('Rig WS error:', error.message));
+});
+
 const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) {
+  for (const ws of [...wss.clients, ...rigWss.clients]) {
     if (ws.isAlive === false) {
       ws.terminate();
       continue;

@@ -86,6 +86,9 @@ npm run desktop
   o botão “Ensinar”. É heurístico e editável — não um classificador treinado.
 - Reconhecimento de dispositivos: entradas de áudio (`getUserMedia`) e
   controladores MIDI (Web MIDI), quando disponíveis no navegador.
+- **Link RigForge**: com o RigForge aberto no mesmo PC, o áudio do instrumento
+  entra pelo `WS /ws/rig` como a entrada “RigForge (link)”, com ganho próprio,
+  jitter buffer e compensação circular de latência na gravação.
 
 ### DJ — dois decks
 - Carregue WAV, MP3, OGG ou FLAC direto do disco.
@@ -130,6 +133,7 @@ O servidor (`server/index.mjs`) escuta apenas em **127.0.0.1** por padrão:
 | `POST /api/command` | `{ "name": "...", "payload": {...} }` |
 | `POST /api/ai` | execução síncrona do agente |
 | `WS /ws` | app ↔ ponte (comandos, estado, streaming) |
+| `WS /ws/rig` | RigForge ↔ ponte ↔ app (PCM do instrumento, comandos) |
 | `POST /mcp` | ferramentas MCP (Streamable HTTP) |
 
 Variáveis de ambiente: `PORT` (4700), `HOST` (127.0.0.1), `OPENCODE_BIN`,
