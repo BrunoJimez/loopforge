@@ -1,5 +1,8 @@
 # LoopForge
 
+[![Release](https://img.shields.io/github/v/release/BrunoJimez/loopforge)](https://github.com/BrunoJimez/loopforge/releases/latest)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0--or--later-d4ff3f)](LICENSE)
+
 **Loopstation de 8 faixas, workstation de DJ e estúdio de música algorítmica — com uma ponte local para agentes de IA.**
 
 LoopForge roda inteiramente no seu computador (Web Audio + AudioWorklet) e sobe um
@@ -10,9 +13,9 @@ publicar ferramentas **MCP**. Nenhum áudio sai da sua máquina.
 
 ## Instalação fácil no Windows
 
-1. Execute **`LoopForge-Setup-1.0.0.exe`**.
-2. O instalador é de um clique e **cria automaticamente o atalho na Área de Trabalho**
-   e no menu Iniciar. Não é preciso instalar Node.js.
+1. Baixe o instalador na página de [releases](https://github.com/BrunoJimez/loopforge/releases/latest).
+2. Execute **`LoopForge-Setup-1.0.0.exe`**. O instalador é de um clique e **cria automaticamente
+   o atalho na Área de Trabalho** e no menu Iniciar. Não é preciso instalar Node.js.
 3. Abra o atalho **LoopForge** e clique em **Ativar entrada** para liberar o microfone.
 
 Se o Windows mostrar o aviso “Aplicativo não verificado”, clique em **Mais informações
@@ -23,6 +26,8 @@ Para desinstalar, use **Configurações → Aplicativos → LoopForge → Desins
 ## Rodar a partir do código
 
 ```bash
+git clone https://github.com/BrunoJimez/loopforge.git
+cd loopforge
 npm install
 npm run dev        # app em http://127.0.0.1:5173 · ponte em 127.0.0.1:4700
 # ou
