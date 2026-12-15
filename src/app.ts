@@ -203,6 +203,10 @@ export class App {
         case 'F':
           this.engine.reverse(this.engine.selectedTrack);
           break;
+        case 'h':
+        case 'H':
+          this.toggleVocalMonitor();
+          break;
         case '?':
           this.openHelp();
           break;
@@ -374,7 +378,7 @@ export class App {
   async activateVocalInput(deviceId?: string) {
     try {
       const label = await this.engine.selectVocalInput(deviceId);
-      this.toast('Voz ativa', `${label} · autotune e filtros prontos`, 'success');
+      this.toast('Voz ativa', `${label} · autotune e filtros prontos · OUVIR (H) para se escutar`, 'success');
     } catch (error: any) {
       this.toast(
         'Voz indisponível',
@@ -384,6 +388,22 @@ export class App {
         'error',
       );
     }
+  }
+
+  toggleVocalMonitor() {
+    const on = !this.engine.vocalMonitor;
+    this.engine.setVocalMonitor(on);
+    if (!this.engine.vocalReady) {
+      this.toast('Retorno da voz', 'Ative o microfone da Voz para se escutar enquanto ajusta os efeitos.', 'info');
+      return;
+    }
+    this.toast(
+      on ? 'Retorno da voz ligado' : 'Retorno da voz desligado',
+      on
+        ? 'Você está ouvindo a voz com os efeitos. Use fones para evitar microfonia.'
+        : 'A voz continua indo para o REC OUT, mas não volta nos alto-falantes.',
+      'info',
+    );
   }
 
   async recordVocalTake() {
@@ -470,7 +490,7 @@ export class App {
     this.engine.stop();
     const project = {
       app: 'LoopForge',
-      version: '1.3.0',
+      version: '1.3.1',
       exportedAt: new Date().toISOString(),
       sessionName: this.engine.sessionName,
       bpm: this.engine.bpm,

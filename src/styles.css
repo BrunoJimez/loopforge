@@ -1024,6 +1024,14 @@ input[type='range']::-moz-range-thumb {
   color: var(--text);
   border-color: var(--line-strong);
 }
+.mini-toggle.wide {
+  width: auto;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.04em;
+}
 .mini-toggle.on {
   color: var(--lime);
   border-color: rgba(216, 255, 74, 0.3);

@@ -222,6 +222,7 @@ function shortcutsSection() {
     ['Desfazer camada', 'U'],
     ['Mute / solo', 'M / S'],
     ['Inverter loop', 'F'],
+    ['Retorno da voz', 'H'],
     ['Tap tempo', 'T'],
     ['BPM − / +', '[ / ]'],
     ['Avaliar Strudel', 'Ctrl + Enter'],
@@ -242,7 +243,7 @@ function aboutSection() {
     <div class="setting-group" id="set-about">
       <h4>Sobre</h4>
       <div class="about-note">
-        <b>LoopForge 1.3.0</b> · loopstation de 8 faixas, DJ workstation e estúdio algorítmico.<br />
+        <b>LoopForge 1.3.1</b> · loopstation de 8 faixas, DJ workstation e estúdio algorítmico.<br />
         Motor de áudio Web Audio + AudioWorklet · canal de voz com autotune · Strudel para padrões · Pedalboard local para mastering · ponte MCP para agentes.<br />
         O Instrument Sense é um perfilador espectral heurístico: ele reconhece famílias de instrumentos e aprende o seu instrumento, sem prometer classificação perfeita.<br />
         Licença <b>AGPL-3.0-or-later</b>. Strudel é um projeto de Alex McLean e contribuidores; opencode é o agente local usado na ponte.
@@ -377,6 +378,7 @@ export function openHelp(app: App) {
             ['Desfazer', 'U'],
             ['Mute / solo', 'M / S'],
             ['Inverter', 'F'],
+            ['Ouvir voz', 'H'],
             ['Tap tempo', 'T'],
           ]
             .map(([label, keys]) => `<div class="shortcut"><span>${label}</span><span class="keys"><span class="kbd">${keys}</span></span></div>`)

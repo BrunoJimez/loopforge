@@ -309,7 +309,7 @@ export class PerformView {
             <span class="level-dot" id="pf-vocal-dot"></span>
             <div class="meter"><div class="fill" id="pf-vocal-meter"></div></div>
             <span class="db" id="pf-vocal-db">−∞</span>
-            <button class="mini-toggle" id="pf-vocal-monitor" title="Monitorar a voz (use fones)">MON</button>
+            <button class="mini-toggle wide" id="pf-vocal-monitor" title="Ouvir a voz com os efeitos aplicados (atalho H) — use fones para evitar microfonia">${icon('headphones', 11)} OUVIR</button>
             <button class="mini-toggle" id="pf-vocal-mute" title="Mutar a voz">MUTE</button>
           </div>
           <div class="gen-row" style="margin-top:10px">
@@ -348,7 +348,7 @@ export class PerformView {
             <button class="btn sm ghost" id="pf-vocal-clear">${icon('trash', 12)}</button>
             <span class="card-sub" id="pf-vocal-take-status">sem take</span>
           </div>
-          <p class="vocal-hint">A voz monitorada entra no master e no REC OUT. Com MON desligado ela vai direto para o REC OUT, sem voltar nos alto-falantes. O take é alinhado ao loop e entra no Mix WAV.</p>
+          <p class="vocal-hint">A voz monitorada entra no master e no REC OUT. Com MON desligado ela vai direto para o REC OUT, sem voltar nos alto-falantes. Use <b>OUVIR</b> (ou a tecla <b>H</b>) para se escutar enquanto ajusta autotune, tom, drive e efeitos — de preferência com fones. O take é alinhado ao loop e entra no Mix WAV.</p>
         </div>
       </section>
 
@@ -484,7 +484,7 @@ export class PerformView {
       this.app.activateVocalInput(this.vocalDevice.value);
     });
     on($('#pf-vocal-on', this.el), 'click', () => this.app.activateVocalInput());
-    on(this.vocalMonitorBtn, 'click', () => this.app.engine.setVocalMonitor(!this.app.engine.vocalMonitor));
+    on(this.vocalMonitorBtn, 'click', () => this.app.toggleVocalMonitor());
     on(this.vocalMuteBtn, 'click', () => this.app.engine.setVocalMute(!this.app.engine.vocalMute));
     on(this.vocalRoot, 'change', () => this.app.engine.setVocalRoot(parseInt(this.vocalRoot.value, 10)));
     on(this.vocalScale, 'change', () => this.app.engine.setVocalScale(this.vocalScale.value as any));

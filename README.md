@@ -206,6 +206,7 @@ Também há o recurso `loopforge://state` e o prompt `session_report`.
 | Desfazer camada | `U` |
 | Mute / solo | `M` / `S` |
 | Inverter loop | `F` |
+| Ouvir voz (retorno) | `H` |
 | Tap tempo | `T` |
 | BPM − / + | `[` / `]` |
 | Avaliar Strudel | `Ctrl` + `Enter` |

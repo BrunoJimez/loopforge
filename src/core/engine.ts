@@ -579,6 +579,8 @@ export class Engine {
     if (this.ctx) {
       this.vocalMonitorGain?.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
       this.vocalRecGain?.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.03);
+      // The sends follow the monitor gate, so re-apply them when it changes.
+      this.applyVocalSettings();
     }
     this.emit();
   }
@@ -1708,7 +1710,7 @@ export class Engine {
       lastFile: this.lastCaptureFile,
     };
     return {
-      version: '1.3.0',
+      version: '1.3.1',
       view,
       bpm: this.bpm,
       playing: this.playing,

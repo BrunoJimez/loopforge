@@ -58,7 +58,7 @@ export class RigLinkClient {
           type: 'register',
           role: 'app',
           name: 'LoopForge',
-          version: '1.3.0',
+          version: '1.3.1',
           sampleRate: this.engine.ctx?.sampleRate ?? 48000,
         }),
       );

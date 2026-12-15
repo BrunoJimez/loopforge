@@ -59,7 +59,7 @@ export class BridgeClient {
       this.everConnected = true;
       this.app.engine.bridgeConnected = true;
       this.app.engine.bridgeUrl = this.url;
-      this.send({ type: 'register', role: 'app', version: '1.3.0', title: 'LoopForge' });
+      this.send({ type: 'register', role: 'app', version: '1.3.1', title: 'LoopForge' });
       this.sendState();
       this.app.engine.emit();
       if (this.app.engine.events[0]?.type !== 'bridge') {
