@@ -5,7 +5,22 @@
 
 import { midiToName } from '../util';
 
-export type PatternStyle = 'techno' | 'house' | 'lofi' | 'dnb' | 'breaks' | 'trap' | 'afro' | 'ambient';
+export type PatternStyle =
+  | 'techno'
+  | 'house'
+  | 'lofi'
+  | 'dnb'
+  | 'breaks'
+  | 'trap'
+  | 'afro'
+  | 'ambient'
+  | 'rock'
+  | 'reggaeton'
+  | 'hiphop'
+  | 'rap'
+  | 'pop'
+  | 'dance'
+  | 'reggae';
 export type PatternScale = 'minor' | 'major' | 'dorian' | 'phrygian';
 export type PatternDensity = 1 | 2 | 3;
 
@@ -37,6 +52,13 @@ export const PATTERN_STYLES: { id: PatternStyle; label: string; description: str
   { id: 'trap', label: 'Trap', description: 'Half-time, 808 e hats picotados.', bpm: 140, scale: 'phrygian' },
   { id: 'afro', label: 'Afro House', description: 'Percussão orgânica e baixo dançante.', bpm: 112, scale: 'dorian' },
   { id: 'ambient', label: 'Ambient', description: 'Pads longos, drones e silêncio.', bpm: 60, scale: 'major' },
+  { id: 'hiphop', label: 'Hip Hop', description: 'Boom bap moderno, sample quente e flow no meio do compasso.', bpm: 90, scale: 'minor' },
+  { id: 'rap', label: 'Rap', description: 'Batida seca em half-time com espaço para a voz.', bpm: 88, scale: 'minor' },
+  { id: 'rock', label: 'Rock', description: 'Riff distorcido, caixa no dois e quatro e parede de guitarra.', bpm: 136, scale: 'minor' },
+  { id: 'pop', label: 'Pop', description: 'Refrão largo, acordes abertos e clap no dois e quatro.', bpm: 118, scale: 'major' },
+  { id: 'dance', label: 'Dance', description: 'Quatro no chão, stabs de sintetizador e energia de festival.', bpm: 126, scale: 'minor' },
+  { id: 'reggaeton', label: 'Reggaeton', description: 'Dembow, graves redondos e teclado tropical.', bpm: 94, scale: 'minor' },
+  { id: 'reggae', label: 'Reggae', description: 'One drop, skank no contratempo e baixo redondo.', bpm: 76, scale: 'major' },
 ];
 
 export const PATTERN_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -206,6 +228,74 @@ export function generatePattern(options: Partial<PatternOptions> = {}): Generate
     }
     if (density >= 3) {
       layer(`s("~ ~ ~ ~ ~ [rim rim] ~ ~").gain(0.12).pan(-0.3)`);
+    }
+  } else if (style === 'hiphop') {
+    layer(`s("bd ~ ~ bd ~ ~ bd ~").gain(0.88)`);
+    layer(`s("~ ~ sd ~ ~ ~ sd ~").gain(0.7).room(0.18)`);
+    layer(`s("hh*8").gain(0.24).pan(sine.range(-0.2, 0.2))`);
+    layer(`note("${chordSeq}").struct("x ~ ~ x ~ ~ x ~").s("triangle").lpf(1400).room(0.35).gain(0.22)`);
+    layer(`note("${bassSeq}").struct("x ~ x ~ ~ x ~ x").s("triangle").lpf(300).gain(0.42)`);
+    if (density >= 2) {
+      layer(`s("~ ~ ~ [sd sd] ~ ~ ~ ~").gain(0.16).room(0.2)`);
+    }
+    if (density >= 3) {
+      layer(`note("${chordSeq}").struct("~ x ~ ~ ~ x ~ ~").s("sine").room(0.6).delay(0.35).gain(0.1)`);
+    }
+  } else if (style === 'rap') {
+    layer(`s("bd ~ ~ ~ bd ~ ~ ~").gain(0.95)`);
+    layer(`s("~ ~ ~ ~ sd ~ ~ ~").gain(0.84)`);
+    layer(`s("hh*8").gain(0.26).degradeBy(0.08)`);
+    layer(`note("${bassSeq}").struct("x ~ ~ x ~ ~ x ~").s("sine").lpf(220).gain(0.52)`);
+    if (density >= 2) {
+      layer(`s("~ ~ rim ~ ~ ~ rim ~").gain(0.18).pan(0.28).room(0.15)`);
+    }
+    if (density >= 3) {
+      layer(`note("${chordSeq}").struct("~ x ~ ~ ~ x ~ ~").s("triangle").room(0.5).gain(0.13)`);
+    }
+  } else if (style === 'rock') {
+    layer(`s("bd ~ ~ bd ~ ~ bd ~").gain(0.92)`);
+    layer(`s("~ ~ sd ~ ~ ~ sd ~").gain(0.8)`);
+    layer(`s("hh*8").gain(0.3)`);
+    layer(`note("${chordSeq}").struct("x ~ x x ~ x ~ x").s("sawtooth").lpf(2600).lpq(2).gain(0.26)`);
+    layer(`note("${bassSeq}").struct("x x ~ x x x ~ x").s("sawtooth").lpf(520).gain(0.42)`);
+    if (density >= 3) {
+      layer(`note("${chordSeq}").struct("~ ~ ~ ~ x ~ ~ ~").s("square").lpf(3400).room(0.25).gain(0.12)`);
+    }
+  } else if (style === 'pop') {
+    layer(`s("bd ~ bd ~ bd ~ bd ~").gain(0.9)`);
+    layer(`s("~ ~ sd ~ ~ ~ sd ~").gain(0.7).room(0.15)`);
+    layer(`s("hh*8").gain(0.22).pan(sine.range(-0.18, 0.18))`);
+    layer(`note("${chordSeq}").struct("x ~ x ~ x ~ x ~").s("triangle").lpf(1800).room(0.45).gain(0.26)`);
+    layer(`note("${bassSeq}").struct("x ~ x ~ x ~ x ~").s("triangle").lpf(420).gain(0.4)`);
+    if (density >= 3) {
+      layer(`note("${chordSeq}").struct("~ ~ x ~ ~ ~ x ~").s("sine").room(0.6).delay(0.4).gain(0.12)`);
+    }
+  } else if (style === 'dance') {
+    layer(`s("bd*4").gain(0.95)`);
+    layer(`s("~ ~ cp ~ ~ ~ cp ~").gain(0.6).room(0.2)`);
+    layer(`s("hh*16").gain(0.22).degradeBy(0.15)`);
+    layer(`note("${chordSeq}").struct("~ x ~ x ~ x ~ x").s("sawtooth").lpf(2400).room(0.25).gain(0.22)`);
+    layer(`note("${bassSeq}").struct("~ x ~ x ~ x ~ x").s("sawtooth").lpf(500).gain(0.4)`);
+    if (density >= 3) {
+      layer(`s("~ ~ ~ [rim rim] ~ ~ ~ ~").gain(0.16).room(0.3)`);
+    }
+  } else if (style === 'reggaeton') {
+    layer(`s("bd ~ ~ bd ~ ~ bd ~").gain(0.9)`);
+    layer(`s("~ ~ ~ sd ~ ~ sd ~").gain(0.66)`);
+    layer(`s("~ rim rim ~ ~ rim rim ~").gain(0.26).room(0.12)`);
+    layer(`note("${bassSeq}").struct("x ~ x x ~ x ~ x").s("triangle").lpf(350).gain(0.46)`);
+    layer(`note("${chordSeq}").struct("~ x ~ x ~ x ~ x").s("triangle").room(0.3).gain(0.18)`);
+    if (density >= 3) {
+      layer(`s("~ ~ ~ ~ ~ [rim rim] ~ ~").gain(0.12).pan(-0.28).room(0.2)`);
+    }
+  } else if (style === 'reggae') {
+    layer(`s("~ ~ ~ bd ~ ~ ~ ~").gain(0.9)`);
+    layer(`s("~ ~ ~ rim ~ ~ ~ ~").gain(0.6)`);
+    layer(`s("hh*8").gain(0.22).pan(0.16)`);
+    layer(`note("${chordSeq}").struct("~ x ~ x ~ x ~ x").s("triangle").room(0.3).gain(0.2)`);
+    layer(`note("${bassSeq}").struct("x ~ ~ x x ~ x ~").s("sine").lpf(300).gain(0.5)`);
+    if (density >= 3) {
+      layer(`note("${chordSeq}").struct("~ ~ ~ ~ ~ x ~ ~").s("sine").delay(0.45).room(0.5).gain(0.1)`);
     }
   } else {
     // ambient

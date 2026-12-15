@@ -1,6 +1,7 @@
 import type { App } from './app';
 import { generateLyrics, LYRIC_GENRES, LYRIC_LANGUAGES, type LyricGenre, type LyricLanguage } from './core/lyrics';
 import { generatePattern, PATTERN_KEYS, PATTERN_STYLES, type PatternStyle } from './core/patterns';
+import { PEDALBOARD_PRESETS, processWithPedalboard, type PedalboardPreset } from './core/pedalboard';
 import type { DeckId, QuantizeMode, ViewId } from './types';
 import { downloadBlob, todayStamp } from './util';
 
@@ -223,6 +224,53 @@ export function createCommands(app: App): CommandRegistry {
         seed: payload?.seed != null ? Number(payload.seed) : undefined,
       });
     },
+    'lyrics.show': (payload) => {
+      const composition = app.generateTeleprompter({
+        genre: payload?.genre != null ? String(payload.genre) : undefined,
+        language: payload?.language != null ? String(payload.language) : undefined,
+        theme: payload?.theme != null ? String(payload.theme) : undefined,
+        seed: payload?.seed != null ? Number(payload.seed) : undefined,
+      });
+      return { ...composition, ticker: true };
+    },
+    'teleprompter.show': () => {
+      app.setTeleprompterVisible(true);
+      return { visible: true };
+    },
+    'teleprompter.hide': () => {
+      app.setTeleprompterVisible(false);
+      return { visible: false };
+    },
+
+    // ------------------------------------------------------------------- vocal
+    'vocal.activate': async (payload) => {
+      const label = await engine().selectVocalInput(payload?.deviceId ? String(payload.deviceId) : undefined);
+      return { label, vocal: engine().getVocalSnapshot() };
+    },
+    'vocal.snapshot': () => engine().getVocalSnapshot(),
+    'vocal.set': (payload) => {
+      const param = String(payload?.param || '');
+      if (!param) throw new Error('Informe o parâmetro vocal: gain, mute, monitor, amount, speed, root, scale, tone, drive, space ou echo.');
+      engine().setVocalParam(param, payload?.value);
+      return { param, value: payload?.value, vocal: engine().getVocalSnapshot() };
+    },
+    'vocal.take': () => {
+      // A full loop take can outlast the bridge command timeout, so it runs in
+      // the background and the agent polls vocal.snapshot for the result.
+      if (engine().vocalTakeRecording) throw new Error('Já existe um take vocal sendo gravado.');
+      void engine()
+        .recordVocalTake()
+        .catch((error) => engine().pushEvent('vocal', `Take vocal falhou: ${error?.message || error}`));
+      return { started: true, take: engine().getVocalSnapshot().take };
+    },
+    'vocal.cancelTake': () => {
+      engine().cancelVocalTake();
+      return { recording: false };
+    },
+    'vocal.clearTake': () => {
+      engine().clearVocalTake();
+      return { take: engine().getVocalSnapshot().take };
+    },
 
     // ---------------------------------------------------------------- session
     'session.snapshot': () => engine().snapshot(app.currentView),
@@ -233,10 +281,30 @@ export function createCommands(app: App): CommandRegistry {
       return { sessionName: engine().sessionName };
     },
     'session.exportMix': async () => {
-      if (!engine().tracks.some((t) => t.hasAudio)) throw new Error('Nenhuma faixa com áudio para exportar.');
+      if (!engine().tracks.some((t) => t.hasAudio) && !engine().vocalTake) {
+        throw new Error('Nenhuma faixa com áudio (ou take vocal) para exportar.');
+      }
       const { blob, filename } = await engine().exportMix();
       downloadBlob(blob, filename);
-      return { filename, bytes: blob.size };
+      return { filename, bytes: blob.size, vocal: Boolean(engine().vocalTake) };
+    },
+    'session.pedalboard': async (payload) => {
+      const preset = String(payload?.preset || 'master') as PedalboardPreset;
+      if (!PEDALBOARD_PRESETS.some((item) => item.id === preset)) {
+        throw new Error(`Preset inválido. Use: ${PEDALBOARD_PRESETS.map((item) => item.id).join(', ')}.`);
+      }
+      if (!engine().tracks.some((t) => t.hasAudio) && !engine().vocalTake) {
+        throw new Error('Nenhuma faixa com áudio (ou take vocal) para processar.');
+      }
+      const { blob, filename } = await engine().exportMix();
+      const processed = await processWithPedalboard(blob, preset, filename);
+      downloadBlob(processed.blob, processed.filename);
+      return {
+        preset,
+        source: filename,
+        filename: processed.filename,
+        bytes: processed.blob.size,
+      };
     },
     'session.exportStems': async () => {
       const files: string[] = [];

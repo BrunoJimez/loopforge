@@ -2,6 +2,7 @@ import { BridgeClient } from './bridge';
 import { createCommands, type CommandRegistry } from './commands';
 import { patternOnsets } from './core/align';
 import { Engine, type LoopLayer } from './core/engine';
+import { PEDALBOARD_PRESETS, processWithPedalboard, type PedalboardPreset } from './core/pedalboard';
 import { RigLinkClient } from './core/rig-link';
 import { StrudelEngine } from './core/strudel';
 import { encodeWav } from './core/wav';
@@ -11,6 +12,7 @@ import { $ } from './ui/dom';
 import { Header } from './ui/header';
 import { icon } from './ui/icons';
 import { openHelp, openSettings } from './ui/settings';
+import { Teleprompter } from './ui/teleprompter';
 
 type ToastKind = 'info' | 'error' | 'success';
 
@@ -35,6 +37,7 @@ export class App {
   rigLink: RigLinkClient;
   commands: CommandRegistry;
   header: Header;
+  teleprompter: Teleprompter;
   currentView: ViewId = 'perform';
   views: Partial<Record<ViewId, ViewInstance>> = {};
   onBridgeChange: (() => void) | null = null;
@@ -61,6 +64,11 @@ export class App {
     this.buildRail();
     this.buildStatusbar();
     this.header = new Header(this);
+    this.teleprompter = new Teleprompter(this);
+    window.addEventListener('loopforge:lyrics', (event) => {
+      const composition = (event as CustomEvent).detail;
+      if (composition) this.teleprompter.show(composition);
+    });
 
     this.rail.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest('[data-view]') as HTMLElement | null;
@@ -92,7 +100,7 @@ export class App {
         ).join('')}
       </div>
       <div class="rail-spacer"></div>
-      <div class="rail-foot"><span class="dot"></span><span>v1.0</span></div>
+      <div class="rail-foot"><span class="dot"></span><span>v1.3</span></div>
     `;
   }
 
@@ -103,13 +111,17 @@ export class App {
       <div class="item dim" id="sb-rate"><span class="dot"></span><span>— kHz</span></div>
       <div class="item dim" id="sb-bridge"><span class="dot"></span><span>PONTE OFFLINE</span></div>
       <div class="item dim" id="sb-strudel"><span class="dot"></span><span>STRUDEL OFF</span></div>
+      <div class="item dim" id="sb-lyrics"><span class="dot"></span><span>LYRICS</span></div>
       <div class="spacer"></div>
       <div class="right">
         <span id="sb-pos">1 . 1</span>
         <span>MCP · 127.0.0.1:4700</span>
-        <span>v1.0</span>
+        <span>v1.3</span>
       </div>
     `;
+    this.statusbar.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement).closest('#sb-lyrics')) this.teleprompter.toggle();
+    });
   }
 
   private boot() {
@@ -232,6 +244,11 @@ export class App {
     if (this.currentView === 'agent') this.views.agent?.update?.();
   }
 
+  updateChrome() {
+    this.refreshChrome();
+    this.updateStatusbar();
+  }
+
   private updateStatusbar() {
     if (!this.statusbar) return;
     const engine = this.engine;
@@ -250,6 +267,11 @@ export class App {
     bridgeEl.innerHTML = `<span class="dot"></span><span>${engine.bridgeConnected ? 'PONTE LOCAL' : this.bridge.wasConnected ? 'PONTE RECONECTANDO' : 'PONTE OFFLINE'}</span>`;
     strudelEl.className = `item ${engine.strudelPlaying ? '' : 'dim'}`;
     strudelEl.innerHTML = `<span class="dot"></span><span>${engine.strudelPlaying ? 'STRUDEL LIVE' : engine.strudelLoaded ? 'STRUDEL PRONTO' : 'STRUDEL OFF'}</span>`;
+    const lyricsEl = $('#sb-lyrics', this.statusbar);
+    if (lyricsEl) {
+      lyricsEl.className = `item ${this.teleprompter?.visible ? '' : 'dim'}`;
+      lyricsEl.innerHTML = `<span class="dot"></span><span>${this.teleprompter?.visible ? 'LYRICS ON' : 'LYRICS OFF'}</span>`;
+    }
     const position = engine.getPosition();
     posEl.textContent = engine.playing ? `${String(position.bar).padStart(2, '0')} . ${position.beat}` : 'PARADO';
   }
@@ -349,6 +371,35 @@ export class App {
     }
   }
 
+  async activateVocalInput(deviceId?: string) {
+    try {
+      const label = await this.engine.selectVocalInput(deviceId);
+      this.toast('Voz ativa', `${label} · autotune e filtros prontos`, 'success');
+    } catch (error: any) {
+      this.toast(
+        'Voz indisponível',
+        error?.message?.includes('Permission')
+          ? 'Permissão de microfone negada. Libere o acesso no navegador e tente novamente.'
+          : error?.message || 'Nenhum microfone de voz encontrado.',
+        'error',
+      );
+    }
+  }
+
+  async recordVocalTake() {
+    if (this.engine.vocalTakeRecording) {
+      this.engine.cancelVocalTake();
+      return;
+    }
+    try {
+      await this.engine.recordVocalTake();
+      this.toast('Take vocal', 'A voz foi capturada alinhada ao loop e entra no Mix WAV.', 'success');
+    } catch (error: any) {
+      if (/cancel/i.test(String(error?.message || ''))) return;
+      this.toast('Take vocal falhou', error?.message || String(error), 'error');
+    }
+  }
+
   async toggleCapture() {
     if (!this.engine.capturing) {
       await this.engine.startCapture();
@@ -363,17 +414,38 @@ export class App {
   }
 
   async exportMix() {
-    if (!this.engine.tracks.some((track) => track.hasAudio)) {
-      this.toast('Nada para exportar', 'Grave pelo menos uma faixa antes de exportar o mix.', 'error');
+    if (!this.engine.tracks.some((track) => track.hasAudio) && !this.engine.vocalTake) {
+      this.toast('Nada para exportar', 'Grave pelo menos uma faixa ou um take vocal antes de exportar o mix.', 'error');
       return;
     }
     try {
       const { blob, filename } = await this.engine.exportMix();
       downloadBlob(blob, filename);
       const megabytes = (blob.size / 1024 / 1024).toFixed(1);
-      this.toast('Mix exportado', `${filename} · ${megabytes} MB · WAV 24-bit${this.downloadNote}`, 'success');
+      const voice = this.engine.vocalTake ? ' + voz' : '';
+      this.toast('Mix exportado', `${filename} · ${megabytes} MB · WAV 24-bit${voice}${this.downloadNote}`, 'success');
     } catch (error: any) {
       this.toast('Falha na exportação', error?.message || String(error), 'error');
+    }
+  }
+
+  async processPedalboard(preset: PedalboardPreset = 'master') {
+    if (!PEDALBOARD_PRESETS.some((item) => item.id === preset)) {
+      this.toast('Preset inválido', 'Escolha master, club, vocal, lofi ou tape.', 'error');
+      return;
+    }
+    if (!this.engine.tracks.some((track) => track.hasAudio) && !this.engine.vocalTake) {
+      this.toast('Nada para processar', 'Grave faixas ou um take vocal antes de rodar o Pedalboard.', 'error');
+      return;
+    }
+    try {
+      this.toast('Pedalboard', `Renderizando o mix e aplicando “${preset}” no Python local…`, 'info');
+      const { blob, filename } = await this.engine.exportMix();
+      const processed = await processWithPedalboard(blob, preset, filename);
+      downloadBlob(processed.blob, processed.filename);
+      this.toast('Mastering pronto', `${processed.filename} · ${(processed.blob.size / 1024 / 1024).toFixed(1)} MB${this.downloadNote}`, 'success');
+    } catch (error: any) {
+      this.toast('Pedalboard falhou', error?.message || String(error), 'error');
     }
   }
 
@@ -398,7 +470,7 @@ export class App {
     this.engine.stop();
     const project = {
       app: 'LoopForge',
-      version: '1.0.0',
+      version: '1.3.0',
       exportedAt: new Date().toISOString(),
       sessionName: this.engine.sessionName,
       bpm: this.engine.bpm,
@@ -423,7 +495,9 @@ export class App {
       })),
       decks: [this.engine.decks.A.snapshot(), this.engine.decks.B.snapshot()],
       strudelCode: this.engine.strudelCode,
-      note: 'Áudio não é serializado neste arquivo. Use Mix WAV / Stems para exportar som.',
+      vocal: this.engine.getVocalSnapshot(),
+      teleprompter: this.teleprompter.composition,
+      note: 'Áudio não é serializado neste arquivo. Use Mix WAV / Stems / Pedalboard para exportar som.',
     };
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
     downloadBlob(blob, `loopforge_project_${todayStamp()}.json`);
@@ -530,6 +604,14 @@ export class App {
   }
 
   // -------------------------------------------------------------------- misc
+
+  generateTeleprompter(options: { genre?: string; language?: string; theme?: string; seed?: number } = {}) {
+    return this.teleprompter.generate(options);
+  }
+
+  setTeleprompterVisible(visible: boolean) {
+    this.teleprompter.setVisible(visible);
+  }
 
   toast(title: string, message: string, kind: ToastKind = 'info') {
     const stack = $('#toast-stack');

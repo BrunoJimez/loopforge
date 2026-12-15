@@ -7,12 +7,15 @@ import type {
   StateSnapshot,
   TrackSnapshot,
   ViewId,
+  VocalPitchReading,
+  VocalScale,
+  VocalSnapshot,
 } from '../types';
 import { clamp, todayStamp } from '../util';
 import { estimateCycleShift, type OnsetGrid } from './align';
 import { computePeaks, type Peaks } from './analysis';
 import { Deck } from './deck';
-import { createTrackChain, MasterChain, SharedFX, type TrackChainNodes } from './fx';
+import { createDriveCurve, createTrackChain, MasterChain, SharedFX, type TrackChainNodes } from './fx';
 import { InstrumentProfiler, presetFor } from './instrument';
 import { RecorderNode, type RecordedAudio } from './recorder';
 import { mixTracks, encodeWav } from './wav';
@@ -98,6 +101,51 @@ export class Engine {
   inputPeak = 0;
   inputLevel = 0;
   private clippedAt = 0;
+
+  // Dedicated vocal channel: independent microphone -> autotune -> tone/drive
+  // -> master input (and/or direct to REC OUT when monitoring is off).
+  vocalReady = false;
+  vocalDeviceId = '';
+  vocalDeviceLabel = 'Nenhuma voz';
+  vocalGainValue = 0.8;
+  vocalMute = false;
+  vocalMonitor = false;
+  vocalAmount = 0.35;
+  vocalSpeed = 32;
+  vocalRoot = 9;
+  vocalScale: VocalScale = 'minor';
+  vocalTone = 0.5;
+  vocalDrive = 0.12;
+  vocalSpace = 0.22;
+  vocalEcho = 0.16;
+  vocalLevel = 0;
+  vocalPeak = 0;
+  vocalPitch: VocalPitchReading | null = null;
+  vocalTake: { buffer: AudioBuffer; recordedAt: number; peak: number } | null = null;
+  vocalTakeRecording = false;
+  private vocalPitchAt = 0;
+  private vocalStream: MediaStream | null = null;
+  private vocalSource: MediaStreamAudioSourceNode | null = null;
+  private vocalHighpass: BiquadFilterNode | null = null;
+  private vocalComp: DynamicsCompressorNode | null = null;
+  private vocalTune: AudioWorkletNode | null = null;
+  private vocalToneLow: BiquadFilterNode | null = null;
+  private vocalToneHigh: BiquadFilterNode | null = null;
+  private vocalShaper: WaveShaperNode | null = null;
+  private vocalDriveDry: GainNode | null = null;
+  private vocalDriveWet: GainNode | null = null;
+  private vocalBus: GainNode | null = null;
+  private vocalOut: GainNode | null = null;
+  private vocalMonitorGain: GainNode | null = null;
+  private vocalRecGain: GainNode | null = null;
+  private vocalReverbSend: GainNode | null = null;
+  private vocalDelaySend: GainNode | null = null;
+  private vocalAnalyser: AnalyserNode | null = null;
+  private vocalAnalyserData: Float32Array | null = null;
+  private vocalRecorder: RecorderNode | null = null;
+  private vocalGraphBuilt = false;
+  private vocalTakePhase = 0;
+  private vocalTakeToken = 0;
 
   // RigForge companion link (PCM over the local bridge into the input bus).
   rigConnected = false;
@@ -186,6 +234,7 @@ export class Engine {
     this.tracks[0].chain.volume.gain.value = Math.pow(0.8, 1.5);
     this.inputRecorder = new RecorderNode(this.ctx, this.inputGain);
     this.perfRecorder = new RecorderNode(this.ctx, this.master.limiter, 900);
+    await this.initVocalGraph();
     this.master.setReverb(this.masterValues.reverb);
     this.master.setDelay(this.masterValues.delay);
     this.master.setVolume(this.masterValues.volume);
@@ -194,6 +243,7 @@ export class Engine {
     this.applyMix();
 
     setInterval(() => this.analyseInput(), 180);
+    setInterval(() => this.analyseVocal(), 90);
     this.initialized = true;
     this.pushEvent('engine', 'Motor de áudio pronto.');
     this.emit();
@@ -310,6 +360,433 @@ export class Engine {
     this.monitor = on;
     this.monitorGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
     this.emit();
+  }
+
+  // ---------------------------------------------------------------- vocal
+
+  private async initVocalGraph() {
+    if (this.vocalGraphBuilt) return;
+    const ctx = this.ctx;
+    let tuneLoaded = false;
+    try {
+      const url = new URL('worklets/vocal-autotune.js', document.baseURI).href;
+      await ctx.audioWorklet.addModule(url);
+      tuneLoaded = true;
+    } catch (error) {
+      console.warn('Autotune worklet failed to load', error);
+      this.pushEvent('vocal', 'Autotune indisponível neste navegador; a voz segue com filtro e compressão.');
+    }
+
+    this.vocalHighpass = ctx.createBiquadFilter();
+    this.vocalHighpass.type = 'highpass';
+    this.vocalHighpass.frequency.value = 88;
+    this.vocalHighpass.Q.value = 0.7;
+
+    this.vocalComp = ctx.createDynamicsCompressor();
+    this.vocalComp.threshold.value = -24;
+    this.vocalComp.knee.value = 14;
+    this.vocalComp.ratio.value = 3;
+    this.vocalComp.attack.value = 0.006;
+    this.vocalComp.release.value = 0.18;
+
+    this.vocalHighpass.connect(this.vocalComp);
+    let tail: AudioNode = this.vocalComp;
+
+    if (tuneLoaded) {
+      this.vocalTune = new AudioWorkletNode(ctx, 'loopforge-autotune', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: 'explicit',
+      });
+      this.vocalTune.port.onmessage = (event) => {
+        const data = event.data || {};
+        if (data.type !== 'pitch' || typeof data.hz !== 'number') return;
+        this.vocalPitch = {
+          hz: data.hz,
+          midi: data.midi,
+          note: data.note || '—',
+          targetNote: data.targetNote || '',
+          cents: Number(data.cents) || 0,
+          confidence: Number(data.confidence) || 0,
+        };
+        this.vocalPitchAt = Date.now();
+      };
+      this.vocalComp.connect(this.vocalTune);
+      tail = this.vocalTune;
+    }
+
+    this.vocalToneLow = ctx.createBiquadFilter();
+    this.vocalToneLow.type = 'lowshelf';
+    this.vocalToneLow.frequency.value = 240;
+    this.vocalToneHigh = ctx.createBiquadFilter();
+    this.vocalToneHigh.type = 'highshelf';
+    this.vocalToneHigh.frequency.value = 5200;
+
+    this.vocalShaper = ctx.createWaveShaper();
+    this.vocalShaper.curve = createDriveCurve(2.8);
+    this.vocalShaper.oversample = '2x';
+    this.vocalDriveDry = ctx.createGain();
+    this.vocalDriveWet = ctx.createGain();
+    this.vocalDriveWet.gain.value = 0;
+
+    this.vocalBus = ctx.createGain();
+    tail.connect(this.vocalToneLow).connect(this.vocalToneHigh);
+    this.vocalToneHigh.connect(this.vocalDriveDry).connect(this.vocalBus);
+    this.vocalToneHigh.connect(this.vocalShaper).connect(this.vocalDriveWet).connect(this.vocalBus);
+
+    this.vocalOut = ctx.createGain();
+    this.vocalMonitorGain = ctx.createGain();
+    this.vocalRecGain = ctx.createGain();
+    this.vocalBus.connect(this.vocalOut);
+    this.vocalOut.connect(this.vocalMonitorGain).connect(this.master.input);
+    // Monitoring off means the voice still reaches REC OUT, just not the speakers.
+    this.vocalOut.connect(this.vocalRecGain).connect(this.perfRecorder.node);
+
+    this.vocalAnalyser = ctx.createAnalyser();
+    this.vocalAnalyser.fftSize = 2048;
+    this.vocalAnalyser.smoothingTimeConstant = 0.55;
+    this.vocalAnalyserData = new Float32Array(this.vocalAnalyser.fftSize);
+    this.vocalBus.connect(this.vocalAnalyser);
+
+    this.vocalReverbSend = ctx.createGain();
+    this.vocalDelaySend = ctx.createGain();
+    this.vocalBus.connect(this.vocalReverbSend).connect(this.master.fx.reverbInput);
+    this.vocalBus.connect(this.vocalDelaySend).connect(this.master.fx.delayInput);
+
+    const takeTap = ctx.createGain();
+    this.vocalBus.connect(takeTap);
+    this.vocalRecorder = new RecorderNode(ctx, takeTap, 180);
+
+    this.vocalGraphBuilt = true;
+    this.sendVocalConfig();
+    this.applyVocalSettings();
+  }
+
+  private applyVocalSettings() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.vocalOut?.gain.setTargetAtTime(this.vocalMute ? 0 : this.vocalGainValue, now, 0.02);
+    this.vocalMonitorGain?.gain.setTargetAtTime(this.vocalMonitor ? 1 : 0, now, 0.02);
+    this.vocalRecGain?.gain.setTargetAtTime(this.vocalMonitor ? 0 : 1, now, 0.02);
+    if (this.vocalToneLow) {
+      this.vocalToneLow.gain.setTargetAtTime((0.5 - this.vocalTone) * 12, now, 0.05);
+    }
+    if (this.vocalToneHigh) {
+      this.vocalToneHigh.gain.setTargetAtTime((this.vocalTone - 0.5) * 15, now, 0.05);
+    }
+    if (this.vocalDriveDry) {
+      this.vocalDriveDry.gain.setTargetAtTime(Math.cos(this.vocalDrive * Math.PI * 0.5), now, 0.04);
+    }
+    if (this.vocalDriveWet) {
+      this.vocalDriveWet.gain.setTargetAtTime(Math.sin(this.vocalDrive * Math.PI * 0.5) * 0.8, now, 0.04);
+    }
+    // Sends feed the shared master FX, which is audible. When monitoring is off
+    // they are muted so the singer's voice never leaks into the speakers; the
+    // direct REC OUT path still captures the dry processed voice.
+    const sendGate = this.vocalMonitor ? 1 : 0;
+    this.vocalReverbSend?.gain.setTargetAtTime(this.vocalSpace * sendGate, now, 0.05);
+    this.vocalDelaySend?.gain.setTargetAtTime(this.vocalEcho * sendGate, now, 0.05);
+  }
+
+  private sendVocalConfig() {
+    this.vocalTune?.port.postMessage({
+      type: 'config',
+      amount: this.vocalAmount,
+      speedMs: this.vocalSpeed,
+      root: this.vocalRoot,
+      scale: this.vocalScale,
+    });
+  }
+
+  private analyseVocal() {
+    if (!this.vocalAnalyser || !this.vocalAnalyserData) return;
+    if (!this.vocalReady) {
+      this.vocalLevel = 0;
+      this.vocalPeak = 0;
+      return;
+    }
+    this.vocalAnalyser.getFloatTimeDomainData(this.vocalAnalyserData as Float32Array<ArrayBuffer>);
+    let peak = 0;
+    let sum = 0;
+    for (let i = 0; i < this.vocalAnalyserData.length; i++) {
+      const v = Math.abs(this.vocalAnalyserData[i]);
+      if (v > peak) peak = v;
+      sum += this.vocalAnalyserData[i] * this.vocalAnalyserData[i];
+    }
+    this.vocalPeak = peak;
+    this.vocalLevel = Math.sqrt(sum / this.vocalAnalyserData.length);
+  }
+
+  async selectVocalInput(deviceId?: string) {
+    await this.ensureAudio();
+    if (!this.vocalGraphBuilt) await this.initVocalGraph();
+    const constraints: MediaStreamConstraints = {
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: 1 },
+      },
+    };
+    if (this.vocalStream) {
+      this.vocalStream.getTracks().forEach((track) => track.stop());
+    }
+    if (this.vocalSource) {
+      try {
+        this.vocalSource.disconnect();
+      } catch {
+        /* noop */
+      }
+    }
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    this.vocalStream = stream;
+    const track = stream.getAudioTracks()[0];
+    this.vocalSource = this.ctx.createMediaStreamSource(stream);
+    this.vocalSource.connect(this.vocalHighpass!);
+    this.vocalReady = true;
+    this.vocalDeviceId = track.getSettings().deviceId || deviceId || '';
+    await this.refreshDevices();
+    const match = this.inputDevices.find((d) => d.id === this.vocalDeviceId);
+    this.vocalDeviceLabel = track.label || match?.label || 'Microfone da voz';
+    this.vocalPitch = null;
+    this.pushEvent('vocal', `Voz ativa: ${this.vocalDeviceLabel}`);
+    this.emit();
+    return this.vocalDeviceLabel;
+  }
+
+  async ensureVocalInput() {
+    if (this.vocalReady) return;
+    await this.selectVocalInput();
+  }
+
+  setVocalGain(value: number) {
+    this.vocalGainValue = clamp(value, 0, 2);
+    this.vocalOut?.gain.setTargetAtTime(this.vocalMute ? 0 : this.vocalGainValue, this.ctx.currentTime, 0.03);
+    this.emit();
+  }
+
+  setVocalMute(mute: boolean) {
+    this.vocalMute = mute;
+    this.vocalOut?.gain.setTargetAtTime(mute ? 0 : this.vocalGainValue, this.ctx.currentTime, 0.03);
+    this.emit();
+  }
+
+  setVocalMonitor(on: boolean) {
+    this.vocalMonitor = on;
+    if (this.ctx) {
+      this.vocalMonitorGain?.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
+      this.vocalRecGain?.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.03);
+    }
+    this.emit();
+  }
+
+  setVocalAmount(value: number) {
+    this.vocalAmount = clamp(value);
+    this.sendVocalConfig();
+    this.emit();
+  }
+
+  setVocalSpeed(value: number) {
+    this.vocalSpeed = clamp(value, 4, 160);
+    this.sendVocalConfig();
+    this.emit();
+  }
+
+  setVocalRoot(value: number) {
+    this.vocalRoot = ((Math.round(value) % 12) + 12) % 12;
+    this.sendVocalConfig();
+    this.emit();
+  }
+
+  setVocalScale(scale: VocalScale) {
+    const valid: VocalScale[] = ['chromatic', 'major', 'minor', 'dorian', 'phrygian', 'pentatonic'];
+    if (!valid.includes(scale)) throw new Error('Escala vocal inválida.');
+    this.vocalScale = scale;
+    this.sendVocalConfig();
+    this.emit();
+  }
+
+  setVocalTone(value: number) {
+    this.vocalTone = clamp(value);
+    this.applyVocalSettings();
+    this.emit();
+  }
+
+  setVocalDrive(value: number) {
+    this.vocalDrive = clamp(value);
+    this.applyVocalSettings();
+    this.emit();
+  }
+
+  setVocalSend(param: 'space' | 'echo', value: number) {
+    const v = clamp(value);
+    if (param === 'space') this.vocalSpace = v;
+    else this.vocalEcho = v;
+    this.applyVocalSettings();
+    this.emit();
+  }
+
+  setVocalParam(param: string, value: unknown) {
+    switch (param) {
+      case 'gain':
+        this.setVocalGain(Number(value));
+        break;
+      case 'mute':
+        this.setVocalMute(Boolean(value));
+        break;
+      case 'monitor':
+        this.setVocalMonitor(Boolean(value));
+        break;
+      case 'amount':
+      case 'autotune':
+        this.setVocalAmount(Number(value));
+        break;
+      case 'speed':
+        this.setVocalSpeed(Number(value));
+        break;
+      case 'root':
+        this.setVocalRoot(Number(value));
+        break;
+      case 'scale':
+        this.setVocalScale(String(value) as VocalScale);
+        break;
+      case 'tone':
+        this.setVocalTone(Number(value));
+        break;
+      case 'drive':
+        this.setVocalDrive(Number(value));
+        break;
+      case 'space':
+        this.setVocalSend('space', Number(value));
+        break;
+      case 'echo':
+        this.setVocalSend('echo', Number(value));
+        break;
+      default:
+        throw new Error(`Parâmetro vocal inválido: ${param}`);
+    }
+  }
+
+  async recordVocalTake() {
+    await this.ensureAudio();
+    await this.ensureVocalInput();
+    if (!this.vocalRecorder) throw new Error('O canal de voz ainda não está pronto.');
+    if (this.vocalTakeRecording) throw new Error('Já existe um take vocal sendo gravado.');
+
+    let recordStart: number;
+    let phaseAtRecord: number;
+    if (!this.playing) {
+      const countInBars = this.countIn > 0 ? this.countIn : 0;
+      this.startTransportInternal(countInBars);
+      recordStart = this.startTime;
+      phaseAtRecord = 0;
+    } else {
+      recordStart = this.nextBoundary(0.22);
+      phaseAtRecord =
+        this.quantize === 'off'
+          ? this.loopPhaseFraction()
+          : ((recordStart - this.startTime) % this.loopDuration) / this.loopDuration;
+    }
+
+    const token = ++this.vocalTakeToken;
+    this.vocalTakeRecording = true;
+    this.vocalTakePhase = phaseAtRecord;
+    this.pushEvent('vocal', 'Take vocal agendado para o próximo compasso');
+    this.emit();
+
+    setTimeout(() => {
+      if (token === this.vocalTakeToken && this.vocalTakeRecording) this.emit();
+    }, Math.max(0, (recordStart - this.ctx.currentTime) * 1000));
+
+    try {
+      const audio = await this.vocalRecorder.arm(Math.max(0, recordStart - this.ctx.currentTime), this.loopDuration, 2);
+      if (token !== this.vocalTakeToken) throw new Error('Take vocal cancelado.');
+      const buffer = this.alignVocalTake(audio, this.vocalTakePhase);
+      this.vocalTake = { buffer, recordedAt: Date.now(), peak: audio.peak };
+      this.pushEvent('vocal', `Take vocal pronto (${this.loopBars} compasso${this.loopBars > 1 ? 's' : ''})`);
+      return { seconds: buffer.duration, start: recordStart };
+    } finally {
+      if (token === this.vocalTakeToken) {
+        this.vocalTakeRecording = false;
+        this.emit();
+      }
+    }
+  }
+
+  cancelVocalTake() {
+    if (!this.vocalTakeRecording) return;
+    this.vocalTakeToken++;
+    this.vocalTakeRecording = false;
+    try {
+      this.vocalRecorder?.cancel();
+    } catch {
+      /* noop */
+    }
+    this.pushEvent('vocal', 'Take vocal cancelado');
+    this.emit();
+  }
+
+  clearVocalTake() {
+    this.cancelVocalTake();
+    this.vocalTake = null;
+    this.pushEvent('vocal', 'Take vocal apagado');
+    this.emit();
+  }
+
+  private alignVocalTake(audio: RecordedAudio, phase: number) {
+    const frames = Math.max(1, audio.frames);
+    const channels = Math.max(2, audio.channels.length);
+    const buffer = this.ctx.createBuffer(channels, frames, audio.sampleRate);
+    const shift = ((Math.round(phase * frames) % frames) + frames) % frames;
+    const fade = Math.min(Math.floor(frames * 0.002), 256);
+    for (let c = 0; c < channels; c++) {
+      const src = audio.channels[Math.min(c, audio.channels.length - 1)];
+      const dst = buffer.getChannelData(c);
+      if (shift > 0) {
+        for (let i = 0; i < frames; i++) dst[i] = src[(i - shift + frames) % frames];
+      } else {
+        dst.set(src);
+      }
+      for (let i = 0; i < fade; i++) {
+        dst[i] *= i / fade;
+        dst[frames - 1 - i] *= i / fade;
+      }
+    }
+    return buffer;
+  }
+
+  getVocalSnapshot(): VocalSnapshot {
+    const fresh = this.vocalPitch && Date.now() - this.vocalPitchAt < 1800 ? this.vocalPitch : null;
+    return {
+      ready: this.vocalReady,
+      deviceId: this.vocalDeviceId,
+      deviceLabel: this.vocalDeviceLabel,
+      devices: this.inputDevices,
+      gain: this.vocalGainValue,
+      mute: this.vocalMute,
+      monitor: this.vocalMonitor,
+      amount: this.vocalAmount,
+      speed: this.vocalSpeed,
+      root: this.vocalRoot,
+      scale: this.vocalScale,
+      tone: this.vocalTone,
+      drive: this.vocalDrive,
+      space: this.vocalSpace,
+      echo: this.vocalEcho,
+      level: this.vocalLevel,
+      peak: this.vocalPeak,
+      pitch: fresh ? { ...fresh } : null,
+      take: {
+        ready: Boolean(this.vocalTake),
+        recording: this.vocalTakeRecording,
+        seconds: this.vocalTake?.buffer.duration ?? 0,
+        peak: this.vocalTake?.peak ?? 0,
+        recordedAt: this.vocalTake?.recordedAt ?? null,
+      },
+    };
   }
 
   // ------------------------------------------------------------- rig link
@@ -505,6 +982,11 @@ export class Engine {
     this.playing = false;
     this.recordToken = -1;
     this.inputRecorder.cancel();
+    if (this.vocalTakeRecording) {
+      this.vocalTakeToken++;
+      this.vocalTakeRecording = false;
+      this.vocalRecorder?.cancel();
+    }
     for (const track of this.tracks) {
       track.armed = false;
       track.recording = false;
@@ -540,6 +1022,7 @@ export class Engine {
   setBpm(bpm: number, fromAI = false) {
     const next = Math.round(clamp(bpm, 40, 300) * 100) / 100;
     if (this.tracks.some((t) => t.recording || t.armed)) throw new Error('Pare a gravação antes de mudar o BPM.');
+    if (this.vocalTakeRecording) throw new Error('Pare o take vocal antes de mudar o BPM.');
     this.bpm = next;
     this.master.fx.setBpm(next);
     if (this.playing) {
@@ -1120,9 +1603,10 @@ export class Engine {
       this.loopBars,
       this.beatsPerBar,
       this.ctx.sampleRate,
+      this.vocalTake ? { buffer: this.vocalTake.buffer, gain: 0.92 } : null,
     );
     const blob = encodeWav(audio.channels, audio.sampleRate, 24);
-    this.pushEvent('export', 'Mix do loop exportado em WAV');
+    this.pushEvent('export', this.vocalTake ? 'Mix exportado com voz (WAV)' : 'Mix do loop exportado em WAV');
     return { blob, filename: `loopforge_loop_${todayStamp()}.wav` };
   }
 
@@ -1224,7 +1708,7 @@ export class Engine {
       lastFile: this.lastCaptureFile,
     };
     return {
-      version: '1.0.0',
+      version: '1.3.0',
       view,
       bpm: this.bpm,
       playing: this.playing,
@@ -1238,6 +1722,7 @@ export class Engine {
       selectedTrack: this.selectedTrack,
       master: this.getMasterSnapshot(),
       input: this.getInputSnapshot(),
+      vocal: this.getVocalSnapshot(),
       decks: this.decks ? [this.decks.A.snapshot(), this.decks.B.snapshot()] : [],
       crossfader: this.crossfader,
       capture,

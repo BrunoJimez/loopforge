@@ -7,7 +7,20 @@
  */
 
 export type LyricLanguage = 'pt' | 'en' | 'es';
-export type LyricGenre = 'rap' | 'trap' | 'drill' | 'boombap' | 'mpb' | 'sertanejo' | 'funk';
+export type LyricGenre =
+  | 'rap'
+  | 'trap'
+  | 'drill'
+  | 'boombap'
+  | 'mpb'
+  | 'sertanejo'
+  | 'funk'
+  | 'rock'
+  | 'reggaeton'
+  | 'hiphop'
+  | 'pop'
+  | 'dance'
+  | 'reggae';
 
 export interface LyricOptions {
   genre: LyricGenre;
@@ -44,9 +57,15 @@ export const LYRIC_GENRES: { id: LyricGenre; label: string; hint: string }[] = [
   { id: 'trap', label: 'Trap', hint: '808, ad-libs e espaço' },
   { id: 'drill', label: 'Drill', hint: 'rima deslizante e clima frio' },
   { id: 'boombap', label: 'Boom bap', hint: 'sample, poeira e punchline' },
+  { id: 'hiphop', label: 'Hip Hop', hint: 'cadência no meio do compasso' },
   { id: 'mpb', label: 'MPB', hint: 'imagem, refrão e mar' },
   { id: 'sertanejo', label: 'Sertanejo', hint: 'modão, saudade e viola' },
   { id: 'funk', label: 'Funk', hint: 'baile, repetição e suingue' },
+  { id: 'pop', label: 'Pop', hint: 'refrão largo e gancho simples' },
+  { id: 'rock', label: 'Rock', hint: 'riff, parede de guitarra e grito' },
+  { id: 'dance', label: 'Dance', hint: 'drop, repetição e pista' },
+  { id: 'reggaeton', label: 'Reggaeton', hint: 'dembow, desejo e noite' },
+  { id: 'reggae', label: 'Reggae', hint: 'one drop, sol e resistência' },
 ];
 
 const GENRE_LABEL: Record<LyricGenre, string> = {
@@ -54,9 +73,15 @@ const GENRE_LABEL: Record<LyricGenre, string> = {
   trap: 'Trap',
   drill: 'Drill',
   boombap: 'Boom bap',
+  hiphop: 'Hip Hop',
   mpb: 'MPB',
   sertanejo: 'Sertanejo',
   funk: 'Funk',
+  pop: 'Pop',
+  rock: 'Rock',
+  dance: 'Dance',
+  reggaeton: 'Reggaeton',
+  reggae: 'Reggae',
 };
 
 const VERSE_LINES: Record<LyricGenre, number> = {
@@ -64,9 +89,15 @@ const VERSE_LINES: Record<LyricGenre, number> = {
   trap: 6,
   drill: 6,
   boombap: 8,
+  hiphop: 8,
   mpb: 6,
   sertanejo: 6,
   funk: 6,
+  pop: 6,
+  rock: 6,
+  dance: 4,
+  reggaeton: 6,
+  reggae: 6,
 };
 
 const STRUCTURES: Record<LyricGenre, LyricSection['kind'][]> = {
@@ -74,9 +105,15 @@ const STRUCTURES: Record<LyricGenre, LyricSection['kind'][]> = {
   trap: ['hook', 'verse', 'hook', 'verse', 'hook'],
   drill: ['hook', 'verse', 'hook', 'verse', 'hook'],
   boombap: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
+  hiphop: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
   mpb: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
   sertanejo: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
   funk: ['hook', 'verse', 'hook', 'verse', 'hook'],
+  pop: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
+  rock: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
+  dance: ['hook', 'verse', 'hook', 'verse', 'hook'],
+  reggaeton: ['hook', 'verse', 'hook', 'verse', 'hook'],
+  reggae: ['hook', 'verse', 'hook', 'verse', 'bridge', 'hook'],
 };
 
 function makeRandom(seed: number) {
@@ -144,6 +181,30 @@ const PT: Pack = {
     funk: [
       'É sobre {tema}, é sobre o que nós vive|O baile não pergunta, o beat me descreve|Se tu me vê na pista é porque eu sou daqui|Chego chegando e não peço pra ficar aqui',
       'Tem {tema} no ar, tem suor na parede|A massa não para, ninguém se arrepende|Se o grave é o rei, eu sou a coroa|Bota mais um e joga na pessoa',
+    ],
+    hiphop: [
+      'Hoje {tema} é o que eu carrego no caderno|Cada rima é um degrau, cada verso é um caderno|Se o beat é a rua, eu ando no meio|Não vendo o meu suor por um preço pequeno',
+      'No meio do compasso eu coloco {tema}|A batida é minha casa, a palavra é o tema|Quem fala que eu mudei não ouviu a metade|Eu continuo o mesmo, só mudei de cidade',
+    ],
+    pop: [
+      'Toda vez que eu penso em {tema} eu canto|É um refrão que não sai do meu espelho|Se a luz acende, o mundo fica pequeno|E eu danço no meio do meu próprio desenho',
+      '{tema} no rádio, a janela aberta|A cidade inteira canta a mesma letra|Se o amor é pop, eu quero a melodia|Que fica na cabeça o resto do dia',
+    ],
+    rock: [
+      'Eu grito {tema} em cima do riff|A parede de som não pede motivo|Se a guitarra fala, o peito responde|E o que estava guardado vira fogo vivo',
+      '{tema} na distorção, no meio da poeira|A estrada é longa, mas a banda é inteira|Se o amp explode, eu explodo junto|Cada acorde é um soco no escuro do mundo',
+    ],
+    dance: [
+      'Quando o drop cai, {tema} me chama|As mãos pro alto, a pista é uma cama|Se o mundo girar, eu giro mais forte|A noite é minha e não tem outra porte',
+      '{tema} na batida, o chão vibrando|O amor é um loop que eu deixo tocando|Se liga o som, eu perco a razão|Dance dance dance até o amanhecer no chão',
+    ],
+    reggaeton: [
+      '{tema} na madrugada, o dembow me chama|A tua cintura é o que o beat reclama|Se a noite é quente, eu não vou embora|Fico contigo até o sol ir embora',
+      'Dançando {tema} colada em mim|O ritmo do porto não tem fim|Se o grave batendo parede e coração|Eu quero essa música na tua mão',
+    ],
+    reggae: [
+      '{tema} no sol, na beira do mar|A vida é curta, eu quero é cantar|Se a opressão pesa, o som é escudo|Um povo com voz nunca fica mudo',
+      'O one drop bate e {tema} responde|A fumaça sobe e o mundo se esconde|Se plantou amor, vai colher canção|Roots, cultura e revolução',
     ],
   },
   couplets: [
@@ -237,6 +298,30 @@ const EN: Pack = {
       "It's about {tema}, it's about what we live|The party does not ask, the beat is what I give|If you see me on the floor, I belong to this place|I show up, I show out, and I leave with a trace",
       '{tema} in the air, sweat on the wall|The crowd does not stop and nobody falls|If the bass is the king, I am wearing the crown|Turn it up one more time and let it go down',
     ],
+    hiphop: [
+      'Today {tema} is what I carry in my pad|Every rhyme is a stair, every verse is a map|If the beat is the block, I walk in the middle|I do not sell my sweat for a price that is little',
+      'In the middle of the bar I put {tema} on the line|The drum is my house and the word is my sign|They say that I changed but they heard just a part|I am the same kid, just a different chart',
+    ],
+    pop: [
+      'Every time I think of {tema} I sing|It is a hook that stays in my mirror|If the light comes on, the world gets smaller|And I dance in the middle of my own drawing',
+      '{tema} on the radio, the window wide open|The whole city sings the same words unspoken|If love is pop, I want the melody|That stays in your head for the rest of the day',
+    ],
+    rock: [
+      'I scream {tema} on top of the riff|The wall of sound does not need a reason|If the guitar speaks, the chest answers|And what was locked away turns into living fire',
+      '{tema} in the distortion, in the middle of dust|The road is long but the band is whole|If the amp explodes, I explode with it|Every chord is a punch in the dark of the world',
+    ],
+    dance: [
+      'When the drop hits, {tema} calls my name|Hands in the air, the floor is a bed|If the world spins, I spin even harder|The night is mine and there is no other door',
+      '{tema} in the beat, the ground is shaking|Love is a loop that I keep on playing|Turn up the sound, I lose my mind|Dance dance dance till the morning light',
+    ],
+    reggaeton: [
+      '{tema} at midnight, the dembow is calling|Your waist is what the beat keeps wanting|If the night is hot, I am not leaving|I stay with you until the sun starts grieving',
+      'Dancing {tema} pressed against me|The rhythm of the port will never end|If the bass hits the wall and the heart in between|I want this song inside your hand',
+    ],
+    reggae: [
+      '{tema} in the sun, by the edge of the sea|Life is short, I just want to sing|If oppression is heavy, the sound is a shield|A people with a voice will never be still',
+      'The one drop hits and {tema} replies|The smoke rises up and the world hides|If you planted love, you harvest a song|Roots, culture and revolution',
+    ],
   },
   couplets: [
     'The street taught me never to stop halfway|Every scar I carry turned into my DNA',
@@ -328,6 +413,30 @@ const ES: Pack = {
     funk: [
       'Es sobre {tema}, es sobre lo que vivimos|La fiesta no pregunta, el beat es lo que dimos|Si me ves en la pista, es porque soy de aquí|Llego con todo y no me voy de ahí',
       'Hay {tema} en el aire, hay sudor en la pared|La masa no para, nadie se queda de pie|Si el grave es el rey, yo soy la corona|Sube uno más y que se caiga la persona',
+    ],
+    hiphop: [
+      'Hoy {tema} es lo que llevo en el cuaderno|Cada rima es un escalón, cada verso un invierno|Si el beat es la calle, camino en el medio|No vendo mi sudor por un precio pequeño',
+      'En medio del compás pongo {tema} en la línea|El tambor es mi casa, la palabra es mi signo|Dicen que cambié pero oyeron la mitad|Soy el mismo pibe, solo cambié de ciudad',
+    ],
+    pop: [
+      'Cada vez que pienso en {tema} yo canto|Es un estribillo que no sale del espejo|Si la luz se enciende, el mundo se hace chico|Y bailo en el medio de mi propio dibujo',
+      '{tema} en la radio, la ventana abierta|La ciudad entera canta la misma letra|Si el amor es pop, yo quiero la melodía|Que se queda en la cabeza todo el día',
+    ],
+    rock: [
+      'Grito {tema} encima del riff|La pared de sonido no pide motivo|Si la guitarra habla, el pecho responde|Y lo que estaba guardado se vuelve fuego vivo',
+      '{tema} en la distorsión, en medio del polvo|La ruta es larga, pero la banda es toda|Si el ampli explota, exploto con él|Cada acorde es un golpe en lo oscuro del mundo',
+    ],
+    dance: [
+      'Cuando cae el drop, {tema} me llama|Las manos arriba, la pista es mi cama|Si el mundo gira, yo giro más fuerte|La noche es mía y no hay otra puerta',
+      '{tema} en la batida, el suelo vibrando|El amor es un loop que dejo sonando|Sube el sonido, pierdo la razón|Baila baila baila hasta que salga el sol',
+    ],
+    reggaeton: [
+      '{tema} de madrugada, el dembow me llama|Tu cintura es lo que el beat reclama|Si la noche es caliente, no me voy ahora|Me quedo contigo hasta que el sol se vaya',
+      'Bailando {tema} pegada a mí|El ritmo del puerto no tiene fin|Si el grave golpea la pared y el corazón|Quiero esta canción dentro de tu mano',
+    ],
+    reggae: [
+      '{tema} al sol, a la orilla del mar|La vida es corta, yo quiero cantar|Si la opresión pesa, el sonido es escudo|Un pueblo con voz nunca queda mudo',
+      'El one drop suena y {tema} responde|El humo sube y el mundo se esconde|Si sembraste amor, cosecharás canción|Roots, cultura y revolución',
     ],
   },
   couplets: [

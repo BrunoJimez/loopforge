@@ -57,6 +57,25 @@ export class PerformView {
   private quantizeSelect!: HTMLSelectElement;
   private countInSelect!: HTMLSelectElement;
   private timeSigSelect!: HTMLSelectElement;
+  private vocalDevice!: HTMLSelectElement;
+  private vocalStatus!: HTMLElement;
+  private vocalDevLabel!: HTMLElement;
+  private vocalMeter!: HTMLElement;
+  private vocalDb!: HTMLElement;
+  private vocalDot!: HTMLElement;
+  private vocalMonitorBtn!: HTMLButtonElement;
+  private vocalMuteBtn!: HTMLButtonElement;
+  private vocalNote!: HTMLElement;
+  private vocalHz!: HTMLElement;
+  private vocalCents!: HTMLElement;
+  private vocalTarget!: HTMLElement;
+  private vocalRoot!: HTMLSelectElement;
+  private vocalScale!: HTMLSelectElement;
+  private vocalKnobs: KnobHandle[] = [];
+  private vocalTakeStatus!: HTMLElement;
+  private vocalTakeBtn!: HTMLButtonElement;
+  private vocalClearBtn!: HTMLButtonElement;
+  private lastVocalDeviceList = '';
   private lastDeviceList = '';
   private lastInstrumentKey = '';
   private lastLearned = '';
@@ -263,6 +282,76 @@ export class PerformView {
         </div>
       </section>
 
+      <section class="card vocal-card">
+        <div class="card-head">
+          <div class="card-title">${icon('mic', 14)} Voz & Autotune</div>
+          <span class="card-sub" id="pf-vocal-state">OFF</span>
+        </div>
+        <div class="panel-body">
+          <div class="field">
+            <label class="field-label">Microfone da voz <span class="val" id="pf-vocal-label">sem canal</span></label>
+            <div class="vocal-device-row">
+              <select class="select" id="pf-vocal-device">
+                <option value="">Ativar microfone da voz</option>
+              </select>
+              <button class="btn sm" id="pf-vocal-on" title="Abrir o microfone dedicado da voz">${icon('mic', 12)}</button>
+            </div>
+          </div>
+          <div class="vocal-pitch-row">
+            <div class="vocal-note" id="pf-vocal-note">— <small>Hz</small></div>
+            <div class="vocal-pitch-info">
+              <span id="pf-vocal-hz">sem afinação</span>
+              <span id="pf-vocal-cents">— cents</span>
+            </div>
+            <div class="vocal-target">ALVO<b id="pf-vocal-target">—</b></div>
+          </div>
+          <div class="input-meter-row">
+            <span class="level-dot" id="pf-vocal-dot"></span>
+            <div class="meter"><div class="fill" id="pf-vocal-meter"></div></div>
+            <span class="db" id="pf-vocal-db">−∞</span>
+            <button class="mini-toggle" id="pf-vocal-monitor" title="Monitorar a voz (use fones)">MON</button>
+            <button class="mini-toggle" id="pf-vocal-mute" title="Mutar a voz">MUTE</button>
+          </div>
+          <div class="gen-row" style="margin-top:10px">
+            <div class="gen-field">
+              <label>Tom</label>
+              <select class="select" id="pf-vocal-root">
+                <option value="0">C</option>
+                <option value="1">C#</option>
+                <option value="2">D</option>
+                <option value="3">D#</option>
+                <option value="4">E</option>
+                <option value="5">F</option>
+                <option value="6">F#</option>
+                <option value="7">G</option>
+                <option value="8">G#</option>
+                <option value="9">A</option>
+                <option value="10">A#</option>
+                <option value="11">B</option>
+              </select>
+            </div>
+            <div class="gen-field">
+              <label>Escala</label>
+              <select class="select" id="pf-vocal-scale">
+                <option value="minor">Menor</option>
+                <option value="major">Maior</option>
+                <option value="dorian">Dórico</option>
+                <option value="phrygian">Frígio</option>
+                <option value="pentatonic">Pentatônica</option>
+                <option value="chromatic">Cromática</option>
+              </select>
+            </div>
+          </div>
+          <div class="knob-row" id="pf-vocal-knobs"></div>
+          <div class="vocal-actions">
+            <button class="btn sm" id="pf-vocal-take">${icon('record', 11)} Take vocal</button>
+            <button class="btn sm ghost" id="pf-vocal-clear">${icon('trash', 12)}</button>
+            <span class="card-sub" id="pf-vocal-take-status">sem take</span>
+          </div>
+          <p class="vocal-hint">A voz monitorada entra no master e no REC OUT. Com MON desligado ela vai direto para o REC OUT, sem voltar nos alto-falantes. O take é alinhado ao loop e entra no Mix WAV.</p>
+        </div>
+      </section>
+
       <section class="card">
         <div class="card-head">
           <div class="card-title">${icon('sliders', 14)} Faixa selecionada</div>
@@ -332,6 +421,7 @@ export class PerformView {
           </div>
           <div class="session-actions" style="margin-top:12px">
             <button class="btn sm" id="pf-export2">${icon('download', 12)} Mix WAV</button>
+            <button class="btn sm" id="pf-pedalboard" title="Masterizar o mix no Pedalboard local (Python)">${icon('spark', 12)} Pedalboard</button>
             <button class="btn sm" id="pf-capture">${icon('record', 11)} Performance</button>
             <button class="btn sm" id="pf-project">${icon('save', 12)} Projeto</button>
             <button class="btn sm danger" id="pf-reset">Limpar tudo</button>
@@ -371,6 +461,35 @@ export class PerformView {
     this.quantizeSelect = $('#pf-quantize', this.el) as HTMLSelectElement;
     this.countInSelect = $('#pf-countin', this.el) as HTMLSelectElement;
     this.timeSigSelect = $('#pf-timesig', this.el) as HTMLSelectElement;
+    this.vocalDevice = $('#pf-vocal-device', this.el) as HTMLSelectElement;
+    this.vocalStatus = $('#pf-vocal-state', this.el);
+    this.vocalDevLabel = $('#pf-vocal-label', this.el);
+    this.vocalMeter = $('#pf-vocal-meter', this.el);
+    this.vocalDb = $('#pf-vocal-db', this.el);
+    this.vocalDot = $('#pf-vocal-dot', this.el);
+    this.vocalMonitorBtn = $('#pf-vocal-monitor', this.el) as HTMLButtonElement;
+    this.vocalMuteBtn = $('#pf-vocal-mute', this.el) as HTMLButtonElement;
+    this.vocalNote = $('#pf-vocal-note', this.el);
+    this.vocalHz = $('#pf-vocal-hz', this.el);
+    this.vocalCents = $('#pf-vocal-cents', this.el);
+    this.vocalTarget = $('#pf-vocal-target', this.el);
+    this.vocalRoot = $('#pf-vocal-root', this.el) as HTMLSelectElement;
+    this.vocalScale = $('#pf-vocal-scale', this.el) as HTMLSelectElement;
+    this.vocalTakeStatus = $('#pf-vocal-take-status', this.el);
+    this.vocalTakeBtn = $('#pf-vocal-take', this.el) as HTMLButtonElement;
+    this.vocalClearBtn = $('#pf-vocal-clear', this.el) as HTMLButtonElement;
+
+    on(this.vocalDevice, 'change', () => {
+      if (!this.vocalDevice.value) return;
+      this.app.activateVocalInput(this.vocalDevice.value);
+    });
+    on($('#pf-vocal-on', this.el), 'click', () => this.app.activateVocalInput());
+    on(this.vocalMonitorBtn, 'click', () => this.app.engine.setVocalMonitor(!this.app.engine.vocalMonitor));
+    on(this.vocalMuteBtn, 'click', () => this.app.engine.setVocalMute(!this.app.engine.vocalMute));
+    on(this.vocalRoot, 'change', () => this.app.engine.setVocalRoot(parseInt(this.vocalRoot.value, 10)));
+    on(this.vocalScale, 'change', () => this.app.engine.setVocalScale(this.vocalScale.value as any));
+    on(this.vocalTakeBtn, 'click', () => this.app.recordVocalTake());
+    on(this.vocalClearBtn, 'click', () => this.app.engine.clearVocalTake());
 
     on(this.gainSlider, 'input', () => this.app.engine.setInputGain(parseFloat(this.gainSlider.value)));
     on(this.monitorBtn, 'click', () => this.app.engine.setMonitor(!this.app.engine.monitor));
@@ -422,12 +541,14 @@ export class PerformView {
       }
     });
     on($('#pf-export2', this.el), 'click', () => this.app.exportMix());
+    on($('#pf-pedalboard', this.el), 'click', () => this.app.processPedalboard('master'));
     on($('#pf-capture', this.el), 'click', () => this.app.toggleCapture());
     on($('#pf-project', this.el), 'click', () => this.app.exportProject());
     on($('#pf-reset', this.el), 'click', () => this.app.clearAll(true));
 
     this.buildTrackKnobs();
     this.buildMasterKnobs();
+    this.buildVocalKnobs();
     this.update();
   }
 
@@ -453,6 +574,92 @@ export class PerformView {
       row.appendChild(handle.el);
       return handle;
     });
+  }
+
+  private buildVocalKnobs() {
+    const row = $('#pf-vocal-knobs', this.el);
+    const defs: {
+      key: string;
+      label: string;
+      min: number;
+      max: number;
+      value: number;
+      format: (v: number) => string;
+    }[] = [
+      { key: 'amount', label: 'TUNE', min: 0, max: 1, value: 0.35, format: (v) => `${Math.round(v * 100)}%` },
+      { key: 'speed', label: 'SPEED', min: 4, max: 160, value: 32, format: (v) => `${Math.round(v)} ms` },
+      { key: 'tone', label: 'TONE', min: 0, max: 1, value: 0.5, format: (v) => `${Math.round(v * 100)}%` },
+      { key: 'drive', label: 'DRIVE', min: 0, max: 1, value: 0.12, format: (v) => `${Math.round(v * 100)}%` },
+      { key: 'space', label: 'SPACE', min: 0, max: 1, value: 0.22, format: (v) => `${Math.round(v * 100)}%` },
+      { key: 'echo', label: 'ECHO', min: 0, max: 1, value: 0.16, format: (v) => `${Math.round(v * 100)}%` },
+    ];
+    this.vocalKnobs = defs.map((def) => {
+      const handle = knob({
+        label: def.label,
+        min: def.min,
+        max: def.max,
+        value: def.value,
+        step: 0.01,
+        format: def.format,
+        onChange: (v) => this.app.engine.setVocalParam(def.key, v),
+      });
+      row.appendChild(handle.el);
+      return handle;
+    });
+  }
+
+  private updateVocal() {
+    const engine = this.app.engine;
+    const snap = engine.getVocalSnapshot();
+    const listKey = snap.devices.map((d) => `${d.id}:${d.label}`).join('|');
+    if (listKey !== this.lastVocalDeviceList) {
+      this.vocalDevice.innerHTML =
+        '<option value="">Ativar microfone da voz</option>' +
+        snap.devices
+          .map(
+            (d) =>
+              `<option value="${escapeAttr(d.id)}" ${d.id === snap.deviceId ? 'selected' : ''}>${escapeHtml(d.label)}</option>`,
+          )
+          .join('');
+      this.lastVocalDeviceList = listKey;
+    } else if (document.activeElement !== this.vocalDevice && snap.deviceId !== this.vocalDevice.value) {
+      this.vocalDevice.value = snap.deviceId;
+    }
+
+    this.vocalStatus.textContent = snap.take.recording ? 'GRAVANDO' : snap.ready ? 'ONLINE' : 'OFF';
+    this.vocalStatus.style.color = snap.ready ? 'var(--lime)' : snap.take.recording ? 'var(--red)' : '';
+    this.vocalDevLabel.textContent = snap.ready ? snap.deviceLabel : 'sem canal';
+    this.vocalMonitorBtn.classList.toggle('on', snap.monitor);
+    this.vocalMuteBtn.classList.toggle('on', snap.mute);
+    if (document.activeElement !== this.vocalRoot) this.vocalRoot.value = String(snap.root);
+    if (document.activeElement !== this.vocalScale) this.vocalScale.value = snap.scale;
+    const values = [snap.amount, snap.speed, snap.tone, snap.drive, snap.space, snap.echo];
+    this.vocalKnobs.forEach((k, i) => k.set(values[i]));
+
+    const pitch = snap.pitch;
+    if (pitch) {
+      const noteName = pitch.note.replace(/-?\d+$/, '');
+      this.vocalNote.innerHTML = `${escapeHtml(noteName)} <small>${pitch.hz.toFixed(1)} Hz</small>`;
+      this.vocalHz.textContent = `${pitch.note} · ${Math.round(pitch.confidence * 100)}% de certeza`;
+      this.vocalCents.textContent = `${pitch.cents > 0 ? '+' : ''}${pitch.cents} cents`;
+      this.vocalTarget.textContent = pitch.targetNote || '—';
+    } else {
+      this.vocalNote.innerHTML = '— <small>Hz</small>';
+      this.vocalHz.textContent = snap.ready ? 'sem afinação' : 'microfone da voz desligado';
+      this.vocalCents.textContent = '— cents';
+      this.vocalTarget.textContent = '—';
+    }
+
+    this.vocalTakeBtn.classList.toggle('on', snap.take.recording);
+    this.vocalTakeBtn.innerHTML = snap.take.recording
+      ? `${icon('record', 11)} Parar`
+      : `${icon('record', 11)} Take vocal`;
+    this.vocalClearBtn.disabled = !snap.take.ready;
+    this.vocalTakeStatus.textContent = snap.take.recording
+      ? 'capturando o loop…'
+      : snap.take.ready
+        ? `${snap.take.seconds.toFixed(2)} s · pico ${(20 * Math.log10(Math.max(snap.take.peak, 1e-6))).toFixed(0)} dB`
+        : 'sem take';
   }
 
   private buildMasterKnobs() {
@@ -605,6 +812,7 @@ export class PerformView {
     if (document.activeElement !== this.quantizeSelect) this.quantizeSelect.value = engine.quantize;
     if (document.activeElement !== this.countInSelect) this.countInSelect.value = String(engine.countIn);
     if (document.activeElement !== this.timeSigSelect) this.timeSigSelect.value = String(engine.beatsPerBar);
+    this.updateVocal();
   }
 
   tick() {
@@ -630,6 +838,13 @@ export class PerformView {
     this.inputMeter.style.transform = `scaleX(${level})`;
     this.inputDb.textContent =
       engine.inputLevel > 0.0002 ? `${(20 * Math.log10(engine.inputLevel)).toFixed(0)}` : '−∞';
+    const vocalLevel = clamp(engine.vocalLevel * 2.6, 0, 1);
+    if (this.vocalMeter) {
+      this.vocalMeter.style.transform = `scaleX(${vocalLevel})`;
+      this.vocalDb.textContent =
+        engine.vocalLevel > 0.0002 ? `${(20 * Math.log10(engine.vocalLevel)).toFixed(0)}` : '−∞';
+      this.vocalDot.classList.toggle('clip', engine.vocalPeak > 0.985);
+    }
     const snap = engine.getMasterSnapshot();
     this.masterMeter.style.transform = `scaleX(${clamp(snap.peak * 1.2, 0, 1)})`;
     this.masterReduction.textContent = `GR ${snap.reduction.toFixed(1)} dB`;

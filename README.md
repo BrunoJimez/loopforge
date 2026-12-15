@@ -14,7 +14,7 @@ publicar ferramentas **MCP**. Nenhum áudio sai da sua máquina.
 ## Instalação fácil no Windows
 
 1. Baixe o instalador na página de [releases](https://github.com/BrunoJimez/loopforge/releases/latest).
-2. Execute **`LoopForge-Setup-1.0.0.exe`**. O instalador é de um clique e **cria automaticamente
+2. Execute **`LoopForge-Setup-1.3.0.exe`**. O instalador é de um clique e **cria automaticamente
    o atalho na Área de Trabalho** e no menu Iniciar. Não é preciso instalar Node.js.
 3. Abra o atalho **LoopForge** e clique em **Ativar entrada** para liberar o microfone.
 
@@ -41,7 +41,7 @@ só inicia após um clique (regra dos navegadores).
 Para gerar o instalador:
 
 ```bash
-npm run installer   # cria release\LoopForge-Setup-1.0.0.exe
+npm run installer   # cria release\LoopForge-Setup-1.3.0.exe
 ```
 
 Para abrir a versão desktop em desenvolvimento:
@@ -89,6 +89,11 @@ npm run desktop
 - **Link RigForge**: com o RigForge aberto no mesmo PC, o áudio do instrumento
   entra pelo `WS /ws/rig` como a entrada “RigForge (link)”, com ganho próprio,
   jitter buffer e compensação circular de latência na gravação.
+- **Canal de voz dedicado**: microfone separado do cantor com autotune
+  (escala maior/menor/dórico/frígio/pentatônica/cromática), tom, drive, sends de
+  reverb/echo, medidor, afinador e take vocal alinhado ao loop. A voz monitorada
+  entra no master; com MON desligado ela vai direto para o REC OUT, sem retorno
+  nos alto-falantes. O take entra no Mix WAV.
 
 ### DJ — dois decks
 - Carregue WAV, MP3, OGG ou FLAC direto do disco.
@@ -101,9 +106,14 @@ npm run desktop
 - Editor com destaque de sintaxe, numeração de linhas e `Ctrl+Enter` para avaliar.
 - Strudel/Tidal embutido (vendored) — padrões, samples e mininotação do Tidal.
 - Gerador de bases em techno, house, lo-fi, drum & bass, breaks, trap, afro
-  house e ambient, em qualquer tom, com três densidades e semente reproduzível.
+  house, ambient, hip hop, rap, rock, pop, dance, reggaeton e reggae, em qualquer
+  tom, com três densidades e semente reproduzível.
 - O padrão roda em paralelo ao transporte; `setcpm(BPM/4)` alinha 1 ciclo a 1 compasso.
 - Galeria de exemplos prontos para editar e tocar.
+- **Caderno de composição** com 13 gêneros (rap, trap, drill, boom bap, hip hop,
+  MPB, sertanejo, funk, pop, rock, dance, reggaeton, reggae), três idiomas e tema
+  livre. O **teleprompter** horizontal, acima da barra de status, acompanha a
+  composição sem cobrir os controles do Perform.
 
 ### Agente — opencode + MCP
 - Chat dentro do app, com streaming em tempo real das respostas do agente.
@@ -114,10 +124,12 @@ npm run desktop
 - Também há um shim stdio (`server/mcp-stdio.mjs`) para clientes que só falam stdio.
 
 ### Exportação
-- **Mix WAV** 24-bit de todas as faixas.
+- **Mix WAV** 24-bit de todas as faixas, com o take vocal quando existir.
 - **Stems** WAV 24-bit, uma por faixa.
-- **REC OUT**: captura a performance completa do master em WAV.
-- **Projeto JSON**: transporte, canais, decks e código Strudel (sem áudio).
+- **REC OUT**: captura a performance completa do master em WAV (inclui a voz).
+- **Pedalboard**: masterização local em Python/Spotify Pedalboard com os presets
+  master, club, vocal, lo-fi e tape.
+- **Projeto JSON**: transporte, canais, decks, letra e código Strudel (sem áudio).
 
 ---
 
@@ -132,12 +144,13 @@ O servidor (`server/index.mjs`) escuta apenas em **127.0.0.1** por padrão:
 | `GET /api/state` | último snapshot da sessão |
 | `POST /api/command` | `{ "name": "...", "payload": {...} }` |
 | `POST /api/ai` | execução síncrona do agente |
+| `POST /api/pedalboard?preset=master` | WAV de entrada → WAV masterizado no Python local |
 | `WS /ws` | app ↔ ponte (comandos, estado, streaming) |
 | `WS /ws/rig` | RigForge ↔ ponte ↔ app (PCM do instrumento, comandos) |
 | `POST /mcp` | ferramentas MCP (Streamable HTTP) |
 
 Variáveis de ambiente: `PORT` (4700), `HOST` (127.0.0.1), `OPENCODE_BIN`,
-`AI_TIMEOUT_MS`. O servidor **não tem autenticação** — não exponha a porta na rede.
+`PYTHON_BIN`, `AI_TIMEOUT_MS`. O servidor **não tem autenticação** — não exponha a porta na rede.
 
 ### opencode
 
@@ -174,7 +187,9 @@ O `AGENTS.md` na raiz dá ao agente as regras de convivência com o áudio ao vi
 `loopforge_deck_control`, `loopforge_load_deck`, `loopforge_strudel_eval`,
 `loopforge_strudel_stop`, `loopforge_generate_pattern`, `loopforge_set_view`,
 `loopforge_export_mix`, `loopforge_export_stems`,
-`loopforge_capture_performance`, `loopforge_set_metronome`.
+`loopforge_capture_performance`, `loopforge_set_metronome`,
+`loopforge_vocal_control`, `loopforge_master_with_pedalboard`,
+`loopforge_write_lyrics`.
 
 Também há o recurso `loopforge://state` e o prompt `session_report`.
 
@@ -212,8 +227,9 @@ server/
   index.mjs      servidor local: estático, API, WS, MCP e opencode
   mcp-stdio.mjs  shim stdio → MCP HTTP
 public/
-  worklets/      processador de gravação AudioWorklet
+  worklets/      AudioWorklets (gravação, autotune, link RigForge)
   vendor/strudel Strudel embutido
+server/pedalboard-worker.py  mastering local com Spotify Pedalboard
 ```
 
 ## Limitações honestas
@@ -227,6 +243,13 @@ public/
 - O servidor é local e sem autenticação por design; não o exponha.
 - O áudio do Strudel é gerado pelo motor do Strudel e não passa pelo master do
   LoopForge; para capturá-lo, use REC OUT na saída do sistema ou exporte o padrão.
+- O **Pedalboard** de mastering exige Python 3 com o pacote `pedalboard`
+  (`python -m pip install pedalboard`). Sem ele, o botão mostra um erro claro e o
+  resto do app segue funcionando.
+- O **autotune** é um corretor de afinação por escala (detecção + pitch shift
+  granular), não um efeito de estúdio licenciado: em vozes muito ruidosas ou
+  acordes pode escorregar. O tom gravado acompanha o BPM atual na hora do take;
+  mude o BPM depois de gravar e o take pode ficar fora do tempo.
 
 ## Licença
 

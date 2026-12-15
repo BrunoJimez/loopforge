@@ -7,10 +7,10 @@ const npm = isWin ? 'npm.cmd' : 'npm';
 const children = [];
 let stopping = false;
 
-function run(command, args, label) {
+function run(command, args, label, shell = isWin) {
   const child = spawn(command, args, {
     stdio: 'inherit',
-    shell: isWin,
+    shell,
     env: process.env,
   });
   child.on('exit', (code) => {
@@ -46,5 +46,5 @@ process.on('SIGTERM', () => shutdown(0));
 console.log('[dev] bridge  -> http://127.0.0.1:4700');
 console.log('[dev] app     -> http://127.0.0.1:5173\n');
 
-run(process.execPath, ['server/index.mjs'], 'bridge');
+run(process.execPath, ['server/index.mjs'], 'bridge', false);
 run(npm, ['exec', 'vite'], 'vite');

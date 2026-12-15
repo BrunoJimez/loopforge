@@ -4,7 +4,7 @@
  *
  *   WebSocket  ws://127.0.0.1:4700/ws   app <-> bridge
  *   WebSocket  ws://127.0.0.1:4700/ws/rig   RigForge <-> bridge (PCM + commands)
- *   REST       http://127.0.0.1:4700/api/{health,state,command,ai}
+ *   REST       http://127.0.0.1:4700/api/{health,state,command,ai,pedalboard}
  *   MCP        http://127.0.0.1:4700/mcp (Streamable HTTP, stateless)
  *   Static     dist/ when built
  *
@@ -32,9 +32,10 @@ const DIST = path.join(ROOT, 'dist');
 const AGENT_CWD = process.env.LOOPFORGE_CWD || ROOT;
 const PORT = Number(process.env.PORT || 4700);
 const HOST = process.env.HOST || '127.0.0.1';
-const VERSION = '1.0.0';
+const VERSION = '1.3.0';
 const OPENCODE_BIN = process.env.OPENCODE_BIN || 'opencode';
 const POWERSHELL_BIN = process.env.POWERSHELL_BIN || 'powershell.exe';
+const PYTHON_BIN = process.env.PYTHON_BIN || 'python';
 const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 8 * 60 * 1000);
 const COMMAND_TIMEOUT_MS = 20_000;
 const STARTED_AT = Date.now();
@@ -473,9 +474,25 @@ function createMcpServer() {
     {
       title: 'Generate a Strudel pattern',
       description:
-        'Generates an editable Strudel pattern from a style and musical key. Optionally evaluates it immediately. Styles: techno, house, lofi, dnb, breaks, trap, afro, ambient. Keys: C, C#, D, D#, E, F, F#, G, G#, A, A#, B.',
+        'Generates an editable Strudel pattern from a style and musical key. Optionally evaluates it immediately. Styles: techno, house, lofi, dnb, breaks, trap, afro, ambient, rock, reggaeton, hiphop, rap, pop, dance, reggae. Keys: C, C#, D, D#, E, F, F#, G, G#, A, A#, B.',
       inputSchema: {
-        style: z.enum(['techno', 'house', 'lofi', 'dnb', 'breaks', 'trap', 'afro', 'ambient']),
+        style: z.enum([
+          'techno',
+          'house',
+          'lofi',
+          'dnb',
+          'breaks',
+          'trap',
+          'afro',
+          'ambient',
+          'rock',
+          'reggaeton',
+          'hiphop',
+          'rap',
+          'pop',
+          'dance',
+          'reggae',
+        ]),
         key: z.string().optional(),
         bpm: z.number().min(40).max(300).optional(),
         density: z.number().int().min(1).max(3).optional(),
@@ -544,6 +561,66 @@ function createMcpServer() {
       inputSchema: { on: z.boolean() },
     },
     async ({ on }) => run('transport.setMetronome', { on }),
+  );
+
+  server.registerTool(
+    'vocal_control',
+    {
+      title: 'Control the vocal channel',
+      description:
+        'Controls the dedicated vocal microphone channel: activate the input, shape autotune/EQ/FX, record a loop-aligned vocal take or read the vocal snapshot. Actions: activate { deviceId? }, set { param, value }, take (runs in the background), cancel_take, clear_take, snapshot. Params for set: gain, mute, monitor, amount (autotune 0..1), speed (ms 4..160), root (0..11), scale (chromatic|major|minor|dorian|phrygian|pentatonic), tone, drive, space, echo.',
+      inputSchema: {
+        action: z.enum(['activate', 'set', 'take', 'cancel_take', 'clear_take', 'snapshot']),
+        deviceId: z.string().optional(),
+        param: z.string().optional(),
+        value: z.union([z.number(), z.string(), z.boolean()]).optional(),
+      },
+    },
+    async ({ action, deviceId, param, value }) => {
+      if (action === 'activate') return run('vocal.activate', { deviceId });
+      if (action === 'set') {
+        if (!param) return errorResult(new Error('Informe param para vocal set (ex.: amount, scale, monitor).'));
+        return run('vocal.set', { param, value });
+      }
+      if (action === 'snapshot') return run('vocal.snapshot', {});
+      if (action === 'take') return run('vocal.take', {});
+      if (action === 'cancel_take') return run('vocal.cancelTake', {});
+      return run('vocal.clearTake', {});
+    },
+  );
+
+  server.registerTool(
+    'master_with_pedalboard',
+    {
+      title: 'Master with Pedalboard',
+      description:
+        'Renders the current mix (tracks plus vocal take) and processes it with the local Pedalboard (Spotify) Python chain, then downloads the result. Presets: master, club, vocal, lofi, tape. Requires Python 3 with the pedalboard package (python -m pip install pedalboard).',
+      inputSchema: { preset: z.enum(['master', 'club', 'vocal', 'lofi', 'tape']).optional() },
+      annotations: { readOnlyHint: false },
+    },
+    async ({ preset }) => run('session.pedalboard', { preset: preset || 'master' }),
+  );
+
+  server.registerTool(
+    'write_lyrics',
+    {
+      title: 'Write lyrics / teleprompter',
+      description:
+        'Generates a seeded lyric sketch in the composition notebook and mirrors it on the global teleprompter strip. Genres: rap, trap, drill, boombap, hiphop, mpb, sertanejo, funk, pop, rock, dance, reggaeton, reggae. Languages: pt, en, es. Actions: generate (default), show (also opens the ticker), hide.',
+      inputSchema: {
+        action: z.enum(['generate', 'show', 'hide']).optional(),
+        genre: z
+          .enum(['rap', 'trap', 'drill', 'boombap', 'hiphop', 'mpb', 'sertanejo', 'funk', 'pop', 'rock', 'dance', 'reggaeton', 'reggae'])
+          .optional(),
+        language: z.enum(['pt', 'en', 'es']).optional(),
+        theme: z.string().optional(),
+        seed: z.number().int().min(0).max(4294967295).optional(),
+      },
+    },
+    async ({ action = 'generate', genre, language, theme, seed }) => {
+      if (action === 'hide') return run('teleprompter.hide', {});
+      return run(action === 'show' ? 'lyrics.show' : 'lyrics.generate', { genre, language, theme, seed });
+    },
   );
 
   server.registerResource(
@@ -648,6 +725,116 @@ function readJson(req, limit = 2 * 1024 * 1024) {
   });
 }
 
+function readRawBody(req, limit = 96 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('Áudio maior que o limite de 96 MB.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+// ------------------------------------------------------------------ pedalboard
+
+const PEDALBOARD_PRESETS = new Set(['master', 'club', 'vocal', 'lofi', 'tape']);
+const PEDALBOARD_TIMEOUT_MS = Number(process.env.PEDALBOARD_TIMEOUT_MS || 90_000);
+
+// The worker is copied out of the app bundle so python can always read it,
+// including when the bridge ships inside an asar archive.
+function pedalboardWorkerPath() {
+  const source = path.join(__dirname, 'pedalboard-worker.py');
+  const target = path.join(os.tmpdir(), 'loopforge-pedalboard-worker.py');
+  try {
+    const code = fs.readFileSync(source);
+    if (!fs.existsSync(target) || !fs.readFileSync(target).equals(code)) fs.writeFileSync(target, code);
+    return target;
+  } catch {
+    return source;
+  }
+}
+
+function runPedalboard(wav, preset) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(PYTHON_BIN, [pedalboardWorkerPath(), preset], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    } catch (error) {
+      reject(new Error(`Python indisponível: ${error.message}`));
+      return;
+    }
+    const out = [];
+    const err = [];
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        child.kill();
+      } catch {
+        /* noop */
+      }
+      reject(new Error('O Pedalboard demorou demais para processar o áudio.'));
+    }, PEDALBOARD_TIMEOUT_MS);
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.on('error', (error) => {
+      finish(() =>
+        reject(
+          new Error(
+            error.code === 'ENOENT'
+              ? `Python não encontrado (${PYTHON_BIN}). Instale o Python 3 e o pacote pedalboard, ou defina PYTHON_BIN.`
+              : `Falha ao rodar o Pedalboard: ${error.message}`,
+          ),
+        ),
+      );
+    });
+    child.on('close', (code) => {
+      finish(() => {
+        if (code !== 0) {
+          const detail = Buffer.concat(err).toString('utf8').trim();
+          reject(
+            new Error(
+              detail ||
+                (code === 1
+                  ? 'O Pedalboard não está instalado no Python. Rode: python -m pip install pedalboard'
+                  : `Pedalboard saiu com código ${code}.`),
+            ),
+          );
+          return;
+        }
+        const audio = Buffer.concat(out);
+        if (!audio.length) {
+          reject(new Error('O Pedalboard não devolveu áudio.'));
+          return;
+        }
+        resolve(audio);
+      });
+    });
+    child.stdin.on('error', () => {
+      /* the close/error handlers report the real failure */
+    });
+    child.stdin.end(wav);
+  });
+}
+
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
@@ -663,7 +850,7 @@ function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, mcp-session-id, mcp-protocol-version');
-  res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id');
+  res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id, X-LoopForge-File');
 }
 
 async function handleApi(req, res, url) {
@@ -710,6 +897,30 @@ async function handleApi(req, res, url) {
       sendJson(res, 200, { ok: true, data });
     } catch (error) {
       sendJson(res, 502, { ok: false, error: error.message });
+    }
+    return;
+  }
+
+  if (route === '/api/pedalboard' && req.method === 'POST') {
+    const preset = url.searchParams.get('preset') || 'master';
+    if (!PEDALBOARD_PRESETS.has(preset)) {
+      sendJson(res, 400, { ok: false, error: `Preset inválido. Use: ${[...PEDALBOARD_PRESETS].join(', ')}.` });
+      return;
+    }
+    try {
+      const wav = await readRawBody(req);
+      if (!wav.length) throw new Error('Nenhum áudio WAV recebido.');
+      const processed = await runPedalboard(wav, preset);
+      const source = (url.searchParams.get('name') || 'loopforge_mix.wav').replace(/\.wav$/i, '');
+      const filename = `${source}_${preset}.wav`;
+      res.writeHead(200, {
+        'Content-Type': 'audio/wav',
+        'Content-Length': processed.length,
+        'X-LoopForge-File': encodeURIComponent(filename),
+      });
+      res.end(processed);
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: error.message });
     }
     return;
   }

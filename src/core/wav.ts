@@ -66,10 +66,17 @@ export interface MixResult {
   frames: number;
 }
 
+/** Optional loop-length recording mixed on top of the dry tracks (e.g. vocal take). */
+export interface MixOverlay {
+  buffer: AudioBuffer;
+  gain?: number;
+}
+
 /**
  * Sums loop layers into a stereo loop at the current tempo. This is the dry
  * stem render (EQ/FX are not baked in); it is intended for quick sharing and
- * for moving loops into a DAW.
+ * for moving loops into a DAW. An overlay (vocal take) can be added so the
+ * exported mix includes the live voice.
  */
 export function mixTracks(
   tracks: MixTrackInput[],
@@ -77,6 +84,7 @@ export function mixTracks(
   loopBars: number,
   beatsPerBar: number,
   sampleRate: number,
+  overlay?: MixOverlay | null,
 ): MixResult {
   const loopSeconds = (loopBars * beatsPerBar * 60) / bpm;
   const frames = Math.max(1, Math.round(loopSeconds * sampleRate));
@@ -106,6 +114,24 @@ export function mixTracks(
         left[i] += v * gl;
         right[i] += v * gr;
       }
+    }
+  }
+  if (overlay?.buffer && overlay.buffer.length > 0) {
+    const source = overlay.buffer;
+    const n = source.length;
+    const dataL = source.getChannelData(0);
+    const dataR = source.numberOfChannels > 1 ? source.getChannelData(1) : dataL;
+    const step = source.sampleRate / sampleRate;
+    const gain = overlay.gain ?? 1;
+    for (let i = 0; i < frames; i++) {
+      const pos = (i * step) % n;
+      const i0 = Math.floor(pos);
+      const i1 = (i0 + 1) % n;
+      const frac = pos - i0;
+      const l = dataL[i0] + (dataL[i1] - dataL[i0]) * frac;
+      const r = dataR[i0] + (dataR[i1] - dataR[i0]) * frac;
+      left[i] += l * gain;
+      right[i] += r * gain;
     }
   }
   // Gentle soft clip to keep exports in range.

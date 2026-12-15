@@ -524,6 +524,8 @@ export class AlgoView {
       LYRIC_STORAGE,
       JSON.stringify({ genre: this.lyricGenre.value, language: this.lyricLang.value, theme: this.lyricTheme.value }),
     );
+    // The global teleprompter mirrors every composition, seeded so it can be recalled.
+    window.dispatchEvent(new CustomEvent('loopforge:lyrics', { detail: composition }));
     const token = ++this.lyricToken;
     this.lyricPaper.innerHTML = '';
     const title = document.createElement('div');

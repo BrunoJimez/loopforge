@@ -103,6 +103,45 @@ export interface MasterSnapshot {
   reduction: number;
 }
 
+export type VocalScale = 'chromatic' | 'major' | 'minor' | 'dorian' | 'phrygian' | 'pentatonic';
+
+export interface VocalPitchReading {
+  hz: number;
+  midi: number;
+  note: string;
+  targetNote: string;
+  cents: number;
+  confidence: number;
+}
+
+export interface VocalSnapshot {
+  ready: boolean;
+  deviceId: string;
+  deviceLabel: string;
+  devices: { id: string; label: string }[];
+  gain: number;
+  mute: boolean;
+  monitor: boolean;
+  amount: number;
+  speed: number;
+  root: number;
+  scale: VocalScale;
+  tone: number;
+  drive: number;
+  space: number;
+  echo: number;
+  level: number;
+  peak: number;
+  pitch: VocalPitchReading | null;
+  take: {
+    ready: boolean;
+    recording: boolean;
+    seconds: number;
+    peak: number;
+    recordedAt: number | null;
+  };
+}
+
 export interface BridgeSnapshot {
   connected: boolean;
   url: string;
@@ -125,6 +164,7 @@ export interface StateSnapshot {
   selectedTrack: number;
   master: MasterSnapshot;
   input: InputSnapshot;
+  vocal: VocalSnapshot;
   decks: DeckSnapshot[];
   crossfader: number;
   capture: PerformanceSnapshot;

@@ -41,9 +41,16 @@ e alcança qualquer comando interno. Prefira as ferramentas específicas quando 
 - `deck.control` `{ deck, action, value? }` — `play`, `pause`, `cue`, `sync`,
   `pitch`, `gain`, `eqLow`, `eqMid`, `eqHigh`, `filter`, `hotcue`, `seek`, `loop`
 - `strudel.eval` `{ code }`, `strudel.stop`, `strudel.generate` / `strudel.generateAndPlay`
-  `{ style, key, bpm, density, seed }`
+  `{ style, key, bpm, density, seed }` — estilos: techno, house, lofi, dnb, breaks,
+  trap, afro, ambient, hiphop, rap, rock, pop, dance, reggaeton, reggae
+- `lyrics.generate` `{ genre, language, theme, seed }` e `lyrics.show` (espelha no teleprompter),
+  `teleprompter.show`, `teleprompter.hide`
+- `vocal.activate` `{ deviceId? }`, `vocal.set` `{ param, value }` (gain, mute, monitor,
+  amount, speed, root, scale, tone, drive, space, echo), `vocal.take` (roda em segundo
+  plano), `vocal.cancelTake`, `vocal.clearTake`, `vocal.snapshot`
 - `session.exportMix`, `session.exportStems`, `session.exportProject`,
-  `session.capture` `{ action: "start" | "stop" }`, `session.clear`
+  `session.capture` `{ action: "start" | "stop" }`, `session.pedalboard` `{ preset }`
+  (master, club, vocal, lofi, tape), `session.clear`
 - `view.set` `{ view: "perform" | "dj" | "algo" | "agent" }`
 
 ## Regras de convivência com o áudio ao vivo
